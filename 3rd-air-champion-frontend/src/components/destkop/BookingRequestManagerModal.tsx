@@ -19,6 +19,7 @@ import { DANGER_BUTTON, SWIPE_DELETE } from "../shared/dangerButton";
 import StayChangeRequestsPanel from "./StayChangeRequestsPanel";
 import { HostStayChangeRequest, fetchHostStayChanges } from "../../util/stayChangeOperations";
 import { mergeNewById, startLivePoll } from "../../util/livePoll";
+import PhoneAlertsButton from "./PhoneAlertsButton";
 
 type RequestOutcome =
   | { type: "booked" }
@@ -1159,6 +1160,7 @@ const BookingRequestManagerModal = ({
             </span>
           )}
         </button>
+        <PhoneAlertsButton token={token} />
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-3">

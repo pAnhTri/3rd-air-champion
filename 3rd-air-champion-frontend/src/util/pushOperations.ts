@@ -1,0 +1,114 @@
+import axios from "axios";
+const BACKEND_ENDPOINT = import.meta.env.VITE_BACKEND_ENDPOINT || "";
+
+// TiMag's phone alerts for new booking requests: this browser asks its push
+// service for an address, hands it to the server (backend route/pushRoute),
+// and the server sends there whenever a guest sends a request — so the phone
+// buzzes with TiMag closed. The service worker shows it (public/push-sw.js).
+
+const auth = (token: string) => ({ headers: { Authorization: `Bearer ${token}` } });
+
+/**
+ * Why alerts can or cannot be turned on in this browser, in the order a host
+ * would hit them. Pure, so each case is tested without a browser.
+ */
+export type AlertSupport =
+  | "ok"
+  /** The browser has no web push at all (old browser, or an in-app webview). */
+  | "unsupported"
+  /** iPhone/iPad Safari only offers push to a TiMag added to the Home Screen. */
+  | "ios-needs-install"
+  /** The host said Block once; only the browser's site settings can undo it. */
+  | "blocked";
+
+export const alertSupport = (env: {
+  hasServiceWorker: boolean;
+  hasPushManager: boolean;
+  hasNotification: boolean;
+  permission: string;
+  isIOS: boolean;
+  isStandalone: boolean;
+}): AlertSupport => {
+  // Checked before "unsupported": in an iPhone browser tab PushManager is
+  // simply missing, and "not supported" would send the host looking for
+  // another phone when adding TiMag to the Home Screen is all it takes.
+  if (env.isIOS && !env.isStandalone) return "ios-needs-install";
+  if (!env.hasServiceWorker || !env.hasPushManager || !env.hasNotification) return "unsupported";
+  if (env.permission === "denied") return "blocked";
+  return "ok";
+};
+
+export const browserAlertSupport = (): AlertSupport => {
+  const nav = navigator as Navigator & { standalone?: boolean };
+  return alertSupport({
+    hasServiceWorker: "serviceWorker" in navigator,
+    hasPushManager: typeof window !== "undefined" && "PushManager" in window,
+    hasNotification: typeof Notification !== "undefined",
+    permission: typeof Notification !== "undefined" ? Notification.permission : "default",
+    // iPadOS reports itself as a Mac; the touch points give it away.
+    isIOS: /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1),
+    isStandalone: window.matchMedia?.("(display-mode: standalone)").matches || nav.standalone === true,
+  });
+};
+
+/**
+ * The server's public VAPID key arrives as URL-safe base64; pushManager wants
+ * the raw bytes. Padding is added back because atob refuses base64 without it.
+ */
+export const urlBase64ToUint8Array = (base64: string): Uint8Array<ArrayBuffer> => {
+  const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob(padded.replace(/-/g, "+").replace(/_/g, "/"));
+  const out = new Uint8Array(new ArrayBuffer(raw.length));
+  for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+  return out;
+};
+
+export const fetchPushKey = async (token: string): Promise<{ on: boolean; publicKey?: string }> =>
+  (await axios.get(`${BACKEND_ENDPOINT}/push/key`, auth(token))).data;
+
+const registration = () => navigator.serviceWorker.ready;
+
+/** Whether THIS browser is already subscribed. */
+export const alertsOnHere = async (): Promise<boolean> => {
+  if (browserAlertSupport() !== "ok") return false;
+  if (Notification.permission !== "granted") return false;
+  const reg = await registration();
+  return !!(await reg.pushManager.getSubscription());
+};
+
+/**
+ * Asks for permission (the browser's own Allow / Block prompt), subscribes,
+ * and saves the subscription on the server. Must be called from a tap: browsers
+ * ignore a permission prompt that no person asked for.
+ */
+export const turnAlertsOn = async (token: string, who: string): Promise<"on" | "blocked" | "dismissed" | "not-set-up"> => {
+  const key = await fetchPushKey(token);
+  if (!key.on || !key.publicKey) return "not-set-up";
+  const permission = await Notification.requestPermission();
+  if (permission === "denied") return "blocked";
+  if (permission !== "granted") return "dismissed";
+  const reg = await registration();
+  const existing = await reg.pushManager.getSubscription();
+  const subscription =
+    existing ??
+    (await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(key.publicKey),
+    }));
+  await axios.post(`${BACKEND_ENDPOINT}/push/subscribe`, { subscription: subscription.toJSON(), who }, auth(token));
+  return "on";
+};
+
+export const turnAlertsOff = async (token: string): Promise<void> => {
+  const reg = await registration();
+  const sub = await reg.pushManager.getSubscription();
+  if (!sub) return;
+  // Server first: if that fails, the browser stays subscribed and the switch
+  // still says On, which is the truth. The other order would leave the server
+  // pushing to a browser that thinks it is off.
+  await axios.post(`${BACKEND_ENDPOINT}/push/unsubscribe`, { endpoint: sub.endpoint }, auth(token));
+  await sub.unsubscribe();
+};
+
+export const sendTestAlert = async (token: string): Promise<{ sent: number }> =>
+  (await axios.post(`${BACKEND_ENDPOINT}/push/test`, {}, auth(token))).data;

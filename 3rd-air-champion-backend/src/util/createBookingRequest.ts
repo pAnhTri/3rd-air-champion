@@ -1,5 +1,6 @@
 import BookingRequest from "../model/bookingRequestSchema";
 import { dropUsCountryCode } from "./usPhone";
+import { alertNewBookingRequest } from "./pushAlert";
 
 export interface NewBookingRequest {
   host: string;
@@ -37,7 +38,7 @@ export const createBookingRequest = async (r: NewBookingRequest, source = "") =>
   });
   if (existing) return existing;
 
-  return await new BookingRequest({
+  const saved: any = await new BookingRequest({
     host: r.host,
     guestName: r.guestName,
     guestPhone,
@@ -49,4 +50,18 @@ export const createBookingRequest = async (r: NewBookingRequest, source = "") =>
     notes: r.notes ?? "",
     source,
   }).save();
+
+  // Tell the host's phone. Only a NEW request: the same stay asked for again
+  // returned above without a second buzz. Fire and forget — the guest's
+  // request is saved whether or not the alert goes out.
+  alertNewBookingRequest({
+    host: String(saved.host),
+    guestPhone,
+    guestName: saved.guestName,
+    date: saved.date,
+    duration: saved.duration,
+    numberOfGuests: saved.numberOfGuests,
+    room: String(saved.room),
+  });
+  return saved;
 };

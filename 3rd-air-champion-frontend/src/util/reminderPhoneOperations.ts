@@ -11,6 +11,10 @@ const auth = (token: string) => ({ headers: { Authorization: `Bearer ${token}` }
 
 /** Where the phone's automation asks for the next reminder. */
 export const phoneNextUrl = () => new URL(`${BACKEND_ENDPOINT}/reminder-phone/next`, window.location.origin).toString();
+// The second macro: texts the HOST when a guest sends a booking request. Same
+// key, its own address (backend route/reminderPhoneRoute, /request-alert).
+export const phoneRequestAlertUrl = () =>
+  new URL(`${BACKEND_ENDPOINT}/reminder-phone/request-alert`, window.location.origin).toString();
 
 export const fetchPhoneStatus = async (token: string): Promise<{ on: boolean; since: string | null }> =>
   (await axios.get(`${BACKEND_ENDPOINT}/reminder-phone-host/status`, auth(token))).data;

@@ -68,6 +68,9 @@ export default defineConfig({
         // so "waiting" meant waiting forever.
         skipWaiting: true,
         clientsClaim: true,
+        // Phone alerts for new booking requests: the push and tap handlers
+        // live in public/push-sw.js and are pulled into the generated worker.
+        importScripts: ["push-sw.js"],
       },
     }),
   ],

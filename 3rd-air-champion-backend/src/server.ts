@@ -39,6 +39,7 @@ import assistantRoute from "./route/assistantRoute";
 import stayChangeRoute from "./route/stayChangeRoute";
 import stayChangeHostRoute from "./route/stayChangeHostRoute";
 import { phoneRouter as reminderPhoneRoute, hostRouter as reminderPhoneHostRoute } from "./route/reminderPhoneRoute";
+import pushRoute from "./route/pushRoute";
 import { authenticateToken } from "./middleware/authenticateJWT";
 import cors from "cors";
 
@@ -178,6 +179,8 @@ const startServer = async () => {
     apiRouter.use("/tt-host", ttHostRoute);
     apiRouter.use("/stay-change-host", stayChangeHostRoute);
     apiRouter.use("/reminder-phone-host", reminderPhoneHostRoute);
+    // Phone alerts for new booking requests (util/pushAlert).
+    apiRouter.use("/push", pushRoute);
 
     app.use("/api", apiRouter);
 

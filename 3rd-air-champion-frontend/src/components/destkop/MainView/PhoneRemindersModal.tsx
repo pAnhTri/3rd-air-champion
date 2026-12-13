@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { format } from "date-fns";
 import { loadTemplate } from "../../../util/reminderTemplate";
-import { fetchPhoneStatus, makePhoneKey, phoneNextUrl, turnPhoneOff } from "../../../util/reminderPhoneOperations";
+import { fetchPhoneStatus, makePhoneKey, phoneNextUrl, phoneRequestAlertUrl, turnPhoneOff } from "../../../util/reminderPhoneOperations";
 
 interface PhoneRemindersModalProps {
   token: string;
@@ -120,6 +120,9 @@ const PhoneRemindersModal = ({ token, onClose }: PhoneRemindersModalProps) => {
             </p>
             {field("Address", phoneNextUrl())}
             {field("Key", key)}
+            {/* The same key works for the macro that texts YOU about new
+                booking requests; only its address differs. */}
+            {field("Request texts address", phoneRequestAlertUrl())}
             <p className="text-xs text-amber-800">
               Anyone with the key can get tomorrow's guests' phone numbers and the door code. Keep it only in the
               phone app. If it gets out, make a new key here.
