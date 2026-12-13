@@ -160,21 +160,85 @@ describe("what an assistant can read", () => {
     expect(init.body.result.instructions).toContain('If a guest asks for "a private room" without saying which, any room fits');
   });
 
-  it("answers a description sent as the room name with the rooms by bathroom, not just a refusal", async () => {
-    await setup();
-    const asked = await call("prepare_booking_request", {
-      room: "the private room",
+  // The guest's own words, passed on by the assistant, in one call instead of
+  // the list-guess-refuse loop Muse went round. Words only narrow: a room is
+  // used only when exactly one free room fits, and the guest still confirms
+  // the read-back before anything is sent.
+  const asking = (room: string, over: Record<string, unknown> = {}) =>
+    call("prepare_booking_request", {
+      room,
       check_in: night(10),
       check_out: night(12),
       guests: 2,
       guest_name: "Mai Tran",
       guest_phone: "(408) 555-0123",
+      ...over,
     });
-    expect(asked.isError).toBe(true);
-    expect(asked.text).toContain("Every room is a private room with a lock on the door");
-    expect(asked.text).toContain("Own bathroom: King.");
-    expect(asked.text).toContain("Shared bathroom: Chill.");
-    expect(asked.text).toMatch(/Send one of these room names: (King, Chill|Chill, King)\./);
+
+  it("offers the rooms to choose from when 'the private room' fits more than one, and hands out no confirmation", async () => {
+    await setup();
+    const asked = await asking("the private room");
+    expect(asked.isError).toBe(false);
+    expect(asked.data.need_room_choice).toBe(true);
+    expect(asked.data.confirmation_id).toBeUndefined();
+    expect(asked.data.room_understood_as[0]).toContain("every room is a private room");
+    expect(asked.data.free_rooms_that_fit).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ room: "King", bathroom_type: "private" }),
+        expect.objectContaining({ room: "Chill", bathroom_type: "shared" }),
+      ]),
+    );
+    expect(asked.data.next).toContain("the bathroom is the main difference");
+  });
+
+  it("prepares the one room that fits 'private bath', and says why it is that room", async () => {
+    await setup();
+    const asked = await asking("private bath");
+    expect(asked.isError).toBe(false);
+    expect(asked.data.confirmation_id).toBeTruthy();
+    expect(asked.data.read_back[0]).toMatch(/^King · 2 nights/);
+    expect(asked.data.today_at_the_house).toBe(today);
+    expect(asked.data.room_chosen_because).toBe("King is the only room free on these nights for 2 with its own bathroom.");
+  });
+
+  it("reads 'king room' as King, and a room that is taken or too small is never the one chosen", async () => {
+    const s = await setup();
+    expect((await asking("the king room")).data.read_back[0]).toMatch(/^King/);
+    // King blocked: "private bath" now fits nothing free, and says so.
+    await Day.create({ calendar: s.calendar, date: at(night(11)), blockedRooms: [s.king._id] });
+    const gone = await asking("private bath");
+    expect(gone.isError).toBe(true);
+    expect(gone.text).toContain('Read "private bath" as its own bathroom: King. None of them is free every night for 2 guests.');
+    // Three guests: Chill fits 2, so "shared bathroom" leaves nothing either.
+    expect((await asking("shared bathroom", { guests: 3 })).text).toContain("None of them is free every night for 3 guests");
+  });
+
+  it("tells the assistant no room has a thing, instead of choosing the room by that name", async () => {
+    await setup();
+    const kingBed = await asking("a king bed");
+    expect(kingBed.isError).toBe(true);
+    expect(kingBed.text).toContain("No room has a king bed.");
+    expect(kingBed.text).toContain("Own bathroom: King.");
+    const nonsense = await asking("penthouse");
+    expect(nonsense.text).toContain('There is no room called "penthouse".');
+  });
+
+  it("narrows availability to the guest's words, best first, and gives the house's today", async () => {
+    await setup();
+    const own = await call("check_availability", { check_in: night(10), check_out: night(12), room_wants: "ensuite" });
+    expect(own.data.today_at_the_house).toBe(today);
+    expect(own.data.room_wants_understood_as).toEqual(["its own bathroom"]);
+    expect(own.data.free_for_the_whole_stay.map((r: any) => r.room)).toEqual(["King"]);
+
+    const cheap = await call("check_availability", { check_in: night(10), check_out: night(12), room_wants: "cheapest" });
+    expect(cheap.data.free_for_the_whole_stay.map((r: any) => r.room)).toEqual(["Chill", "King"]);
+
+    const none = await call("check_availability", { check_in: night(10), check_out: night(12), room_wants: "king bed" });
+    expect(none.data.no_room_has_all_of_it).toContain("No room has a king bed.");
+
+    const unread = await call("check_availability", { check_in: night(10), check_out: night(12), room_wants: "penthouse" });
+    expect(unread.data.room_wants_understood_as).toContain("Not understood, so every room is listed.");
+    expect(unread.data.free_for_the_whole_stay).toHaveLength(2);
   });
 
   it("gives house info without the address, door code or a draft review", async () => {

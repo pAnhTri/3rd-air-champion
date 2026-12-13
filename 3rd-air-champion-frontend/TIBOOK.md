@@ -401,6 +401,21 @@ What the connector promises, each one pinned by `assistantConnector.test.ts`:
   sorted by bathroom instead of a bare "no such room". Muse, asked to "book
   the private room" in 2026-12, could not match it to anything until the
   guest said "private bathroom".
+- **It reads the guest's own words for a room** (`util/assistantRoomWords.ts`
+  on the backend), so one call does what took Muse several. `room` in
+  `prepare_booking_request` and `room_wants` in `check_availability` take "king
+  room", "private bath", "ensuite", "shared bathroom is fine", "cheapest",
+  "biggest", "balcony", "bathtub", "sofa bed", "big TV". Words only **narrow**
+  the rooms: one is used only when exactly one free room fits the words and
+  the party, with `room_chosen_because` saying why; when several fit, the
+  assistant gets them to ask the guest about. "King bed" is a bed, not the
+  room King (no room has one), and "Chill with a private bath" fits nothing
+  rather than booking Chill. A new feature word reads `roomFactsData`, so it
+  can only find a room whose facts say it has the thing. English only:
+  assistants call tools in English, and TiBook's six languages are TT's job.
+- **It gives the house's today.** `today_at_the_house` (Pacific) comes back
+  with every answer about dates, so an assistant on another clock works out
+  "tonight" or "next Friday" from the house's day, not its own.
 
 The room facts, price range and cancellation wording are copied into the
 backend by `scripts/sync-cleaning-rule.js`, as `nightStatus` is. That is why
