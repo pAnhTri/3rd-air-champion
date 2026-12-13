@@ -124,7 +124,18 @@ describe("an assistant connecting", () => {
   });
 
   it("has no stream or session to open", async () => {
-    expect((await request(app).get("/assistant/mcp")).status).toBe(405);
+    expect((await request(app).get("/assistant/mcp").set("Accept", "text/event-stream")).status).toBe(405);
+    expect((await request(app).delete("/assistant/mcp")).status).toBe(405);
+  });
+
+  // Muse reported no way in for AI agents (2026-12-13). Someone opening the
+  // address llms.txt gives must find out what it is, not "Method not allowed".
+  it("tells a person or a page reader opening the address what it is", async () => {
+    const res = await request(app).get("/assistant/mcp").set("Accept", "text/html");
+    expect(res.status).toBe(200);
+    expect(res.body.what).toContain("MCP server");
+    expect(res.body.how).toContain("custom MCP connector");
+    expect(res.body.tools).toContain("prepare_booking_request");
   });
 });
 

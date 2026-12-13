@@ -404,6 +404,32 @@ The backend needs `TIBOOK_HOST_ID` (the same id as `VITE_TI_BOOK_HOST_ID`) in
 its `.env`. Without it, every tool tells the assistant the connector is not set
 up yet.
 
+**How an assistant finds it.** Until 2026-12 nothing did: Muse, asked about
+TiBook, said it had "no special access for external AI agents through API, MCP
+or llms.txt", while the connector was live. `/book` was served as TiMag's shell
+and the house appeared only after JavaScript ran. Now the build
+(`tibook-for-agents` in `vite.config.ts`, content in `src/util/tibookForAgents.ts`)
+writes:
+
+- `/llms.txt` — the house, the rooms (every room private; which share a
+  bathroom), the connector address, its tools and the booking rules.
+- `/book` — `index.html` with TiBook's title, description, canonical link,
+  a link to `llms.txt`, the house as schema.org data and a `<noscript>`
+  summary. Same app and scripts. S3 serves the object `book` for `/book`, so no
+  CloudFront change; `deploy.mjs` uploads it as HTML, uncached.
+- `/robots.txt` and `/sitemap.xml`.
+
+**Set the address when building:** `TIBOOK_PUBLIC_ORIGIN=https://<domain> npm
+run build`. Without it, everything points at the placeholder
+`https://tibook-domain.example` and the build warns. The connector address is
+that origin plus `/api/assistant/mcp`; assistants accept only HTTPS on a real
+domain, so the site must pass a POST to `/api/assistant/mcp` through to the
+backend. A GET on the connector without `Accept: text/event-stream` explains
+what it is instead of answering 405.
+
+The room names in `tibookForAgents.ts` are a copy (the live ones are in the
+database and can be renamed). Rename a room there too.
+
 ## Tests
 
 ```bash

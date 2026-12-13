@@ -21,6 +21,10 @@ const s3 = new S3Client({ region: REGION });
 // (2026-10-11). Their links carry ?v=2 to get past copies already saved.
 const NO_CACHE = new Set([
   "index.html",
+  // TiBook's own copy of index.html (vite.config.ts, tibook-for-agents). It
+  // names the same hashed scripts, so a cached copy would go blank after a
+  // deploy exactly as a cached index.html did.
+  "book",
   "sw.js",
   "manifest.webmanifest",
   "timagmanifest.webmanifest",
@@ -94,7 +98,12 @@ await Promise.all(
   files.map((filePath) => {
     const key = toS3Key(filePath);
     const body = readFileSync(filePath);
-    const contentType = lookup(filePath) || "application/octet-stream";
+    // "book" has no extension to look up; served as anything but HTML, a
+    // browser would download TiBook instead of opening it.
+    // llms.txt has em dashes in it; text/plain with no charset is read as
+    // Latin-1 by some readers and they come out as "â€”".
+    const contentType =
+      key === "book" ? "text/html; charset=utf-8" : key.endsWith(".txt") ? "text/plain; charset=utf-8" : lookup(filePath) || "application/octet-stream";
     const cacheControl = getCacheControl(key);
     return s3
       .send(new PutObjectCommand({ Bucket: BUCKET, Key: key, Body: body, ContentType: contentType, CacheControl: cacheControl }))
