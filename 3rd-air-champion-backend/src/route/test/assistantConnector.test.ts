@@ -141,6 +141,42 @@ describe("what an assistant can read", () => {
     expect(text).not.toMatch(/1224#|0205#|9999#|Lockbox|Secret Lane/);
   });
 
+  // Anh-Tuan, as a guest, asked Meta's Muse to "book the private room"
+  // (2026-12). It could not: nothing here said the rooms are private, only that
+  // some bathrooms are. It worked once he asked for a private bathroom.
+  it("says every room is a private room and which share a bathroom, wherever an assistant looks", async () => {
+    await setup();
+    const rooms = (await call("list_rooms")).data.rooms;
+    expect(rooms.find((r: any) => r.name === "King")).toMatchObject({ room_type: "Private room", bathroom_type: "private" });
+    expect(rooms.find((r: any) => r.name === "Chill")).toMatchObject({ room_type: "Private room", bathroom_type: "shared" });
+
+    const free = (await call("check_availability", { check_in: night(10), check_out: night(12) })).data.free_for_the_whole_stay;
+    expect(free.find((r: any) => r.room === "Chill")).toMatchObject({ room_type: "Private room", bathroom_type: "shared" });
+
+    const init = await request(app)
+      .post("/assistant/mcp")
+      .set("Accept", "application/json, text/event-stream")
+      .send({ jsonrpc: "2.0", id: ++rpcId, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } });
+    expect(init.body.result.instructions).toContain('If a guest asks for "a private room" without saying which, any room fits');
+  });
+
+  it("answers a description sent as the room name with the rooms by bathroom, not just a refusal", async () => {
+    await setup();
+    const asked = await call("prepare_booking_request", {
+      room: "the private room",
+      check_in: night(10),
+      check_out: night(12),
+      guests: 2,
+      guest_name: "Mai Tran",
+      guest_phone: "(408) 555-0123",
+    });
+    expect(asked.isError).toBe(true);
+    expect(asked.text).toContain("Every room is a private room with a lock on the door");
+    expect(asked.text).toContain("Own bathroom: King.");
+    expect(asked.text).toContain("Shared bathroom: Chill.");
+    expect(asked.text).toMatch(/Send one of these room names: (King, Chill|Chill, King)\./);
+  });
+
   it("gives house info without the address, door code or a draft review", async () => {
     const s = await setup();
     await TTReviews.create({

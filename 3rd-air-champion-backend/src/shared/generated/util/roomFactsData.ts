@@ -425,6 +425,32 @@ export const getRoomFacts = (airbnbUrl?: string): roomFacts | undefined => {
 // following it. The stored photo turned out to be the listing's own first shot
 // saved smaller (480x360 against 1200x900), so keeping both opened the gallery
 // on a duplicate and then changed size as the guest paged on.
+// What kind of room it is and whose bathroom, as short labels for software:
+// the TiBook connector (backend route/assistantRoute) and the page's schema.org
+// data (tibookStructuredData). People read `privacy` and `bathroom` above;
+// these are for an assistant that matches the guest's words to the data.
+//
+// Added after Anh-Tuan, acting as a guest, asked Meta's Muse to "book the
+// private room" on TiBook (2026-12) and it could not. Every room here is a
+// private room, but nothing said so in those words: "private" appeared only on
+// three rooms' bathroom lines and one room's balcony, and "Your own room" is
+// not what a guest or an assistant searches for. It worked only once he asked
+// for a room with a private bathroom. So both are said in the words a guest
+// uses, and an assistant can tell the guest that every room is private and
+// what really differs is the bathroom.
+//
+// Read off the facts rather than written per room, so a room redone with a
+// different bathroom needs one edit, not two that can disagree. Unknown
+// wording gives null rather than a guess: telling a guest a room is private
+// when it is not is the bad night `privacy` exists to prevent.
+export const roomTypeOf = (facts: roomFacts): "Private room" | null =>
+  facts.privacy.startsWith("Your own room") ? "Private room" : null;
+
+// "Shared" first, the same test TT uses (askTT, "private bathroom" /
+// "shared bathroom"), so the two never sort a room differently.
+export const bathroomTypeOf = (facts: roomFacts): "private" | "shared" =>
+  facts.bathroom.startsWith("Shared") ? "shared" : "private";
+
 export const getRoomPhotos = (room: roomType): string[] => {
   const listing = getRoomFacts(room.airbnbUrl)?.photos ?? [];
   const own = listing.length > 0 ? listing : (room.photos?.filter(Boolean) ?? []);

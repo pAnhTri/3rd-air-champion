@@ -7,7 +7,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import Host from "../model/hostSchema";
 import Room from "../model/roomSchema";
 import TTReviews from "../model/ttReviewsSchema";
-import { getRoomFacts, getRoomPhotos, houseBathrooms, houseKitchen, houseParking } from "../shared/generated/util/roomFactsData";
+import { bathroomTypeOf, getRoomFacts, getRoomPhotos, houseBathrooms, houseKitchen, houseParking, roomTypeOf } from "../shared/generated/util/roomFactsData";
 import { priceRangeOf, priceRangeText } from "../shared/generated/util/priceRange";
 import { cancellationHeadline, formatCancellationPolicy } from "../shared/generated/util/cancellationPolicy";
 import { addNights, houseToday, loadHouseNights } from "../util/houseNights";
@@ -172,12 +172,47 @@ const priceText = (room: HouseRoom) => {
   return range ? priceRangeText(range) : null;
 };
 
+// "Private room" and "private"/"shared", in the words a guest asks in. Muse,
+// told to "book the private room", could not match it to any room: every room
+// is private, but nothing here said so (roomFactsData roomTypeOf has the
+// whole story). Null when a room has no facts, rather than a guess.
+const kindOf = (room: { airbnbUrl: string }) => {
+  const facts = getRoomFacts(room.airbnbUrl);
+  return {
+    room_type: facts ? roomTypeOf(facts) : null,
+    bathroom_type: facts ? bathroomTypeOf(facts) : null,
+  };
+};
+
+/**
+ * The rooms by what they are, for an assistant that sent a description
+ * ("private room", "the one with its own bathroom") where a room name goes.
+ * "There is no room called private room" sent it back no wiser; this tells it
+ * the one thing that differs, so it can ask the guest or pick.
+ */
+const roomsByKind = (rooms: { name: string; airbnbUrl: string }[]) => {
+  const kinds = rooms.map((r) => ({ name: r.name, ...kindOf(r) }));
+  const named = (pick: (k: (typeof kinds)[number]) => boolean) => kinds.filter(pick).map((k) => k.name).join(", ");
+  const allPrivate = kinds.length > 0 && kinds.every((k) => k.room_type === "Private room");
+  const own = named((k) => k.bathroom_type === "private");
+  const shared = named((k) => k.bathroom_type === "shared");
+  return [
+    allPrivate ? "Every room is a private room with a lock on the door; no room is shared with another guest." : "",
+    own ? `Own bathroom: ${own}.` : "",
+    shared ? `Shared bathroom: ${shared}.` : "",
+    `Send one of these room names: ${rooms.map((r) => r.name).join(", ")}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+};
+
 /** What TiBook says about a room — nothing a stranger may not see. */
 const roomCard = (room: HouseRoom) => {
   const facts = getRoomFacts(room.airbnbUrl);
   const price = priceText(room);
   return {
     name: room.name,
+    ...kindOf(room),
     max_guests: facts?.maxGuests ?? null,
     beds: facts?.beds.map((b) => b.label) ?? [],
     bathroom: facts?.bathroom ?? null,
@@ -218,6 +253,10 @@ const INSTRUCTIONS = [
   "A sent request is not a booking. The host confirms each one by text to the guest's phone.",
   "Arrivals after midnight belong to the night before: a guest arriving at 1am on Tuesday is booked from Monday night.",
   "Prices are a nightly range; the host texts the exact price. Never quote a figure the tools did not give.",
+  // A guest asks for "the private room"; Muse could not turn that into a room
+  // name (2026-12). Said up front so the assistant knows the answer is "any
+  // of them" and the question that matters is the bathroom.
+  "Every room is a private room (room_type in list_rooms); none is shared with another guest. What differs is the bathroom: bathroom_type says whether a room has its own or shares one. If a guest asks for \"a private room\" without saying which, any room fits; ask whether they want their own bathroom.",
 ].join("\n");
 
 const buildServer = (ip: string) => {
@@ -254,7 +293,7 @@ const buildServer = (ip: string) => {
     {
       title: "List the rooms",
       description:
-        "The house's rooms: how many guests each fits, beds, bathroom (private or shared), privacy, amenities, photos and the nightly price range. Call this before choosing a room for a guest.",
+        "The house's rooms: room type (every room is a private room), bathroom type (own or shared), how many guests each fits, beds, amenities, photos and the nightly price range. Call this before choosing a room for a guest.",
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -300,8 +339,11 @@ const buildServer = (ip: string) => {
         check_in: args.check_in,
         check_out: args.check_out,
         nights: stay.nights.length,
+        // The kind beside the name, so "a private room with its own bathroom"
+        // is answered from this list without a second call.
         free_for_the_whole_stay: whole.map((r) => ({
           room: r.name,
+          ...kindOf(r),
           max_guests: getRoomFacts(r.airbnbUrl)?.maxGuests ?? null,
           price_per_night_usd: priceText(r),
         })),
@@ -370,7 +412,7 @@ const buildServer = (ip: string) => {
       description:
         "Checks a stay and returns it read back in words, with a confirmation_id. Nothing is sent. Show the guest the read_back exactly as given; call send_booking_request only after they confirm it.",
       inputSchema: {
-        room: z.string().max(60).describe("The room's name, as list_rooms gives it."),
+        room: z.string().max(60).describe("The room's name, as list_rooms gives it — not a description such as \"private room\": every room is one."),
         check_in: dayKey.describe("The first night, yyyy-MM-dd. A guest arriving after midnight starts the night before."),
         check_out: dayKey.describe("The morning the guest leaves, yyyy-MM-dd."),
         guests: z.number().int().min(1).max(10).describe("How many people are staying."),
@@ -391,7 +433,7 @@ const buildServer = (ip: string) => {
         const hostId = String(host._id);
         const rooms = await activeRooms(hostId);
         const room = findRoomByName(rooms, args.room);
-        if (!room) return refuse(`There is no room called "${args.room}". The rooms are: ${rooms.map((r) => r.name).join(", ")}.`);
+        if (!room) return refuse(`There is no room called "${args.room}". ${roomsByKind(rooms)}`);
         const max = getRoomFacts(room.airbnbUrl)?.maxGuests;
         if (max && args.guests > max)
           return refuse(`${room.name} fits ${max} guest${max === 1 ? "" : "s"}. Check list_rooms for a room that fits ${args.guests}.`);

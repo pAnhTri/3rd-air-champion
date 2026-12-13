@@ -393,6 +393,14 @@ What the connector promises, each one pinned by `assistantConnector.test.ts`:
 - **The host can tell.** A request sent this way has `source: "assistant"`,
   and its notes start "Sent by the guest's AI assistant through the TiBook
   connector."
+- **It says what kind of room, in the guest's words.** Every room is a
+  "Private room"; what differs is whether the bathroom is the room's own or
+  shared (`roomTypeOf` / `bathroomTypeOf` in `roomFactsData.ts`). Both are in
+  `list_rooms`, `check_availability` and the page's schema.org data, and a
+  description sent where a room name goes ("the private room") gets the rooms
+  sorted by bathroom instead of a bare "no such room". Muse, asked to "book
+  the private room" in 2026-12, could not match it to anything until the
+  guest said "private bathroom".
 
 The room facts, price range and cancellation wording are copied into the
 backend by `scripts/sync-cleaning-rule.js`, as `nightStatus` is. That is why
