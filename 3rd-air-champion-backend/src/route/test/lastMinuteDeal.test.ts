@@ -152,4 +152,20 @@ describe("a booking request for a deal night", () => {
     expect(otherNight.notes).toBe("Arriving late");
     expect(await BookingRequest.countDocuments({ host })).toBe(3);
   });
+
+  it("finds the deal when the date arrives as a Date, as the GraphQL mutation hands it over", async () => {
+    // TiBook's form and TT book through the mutation, whose Date scalar turns
+    // "2026-12-13" into a Date. The first version read it with String() and
+    // never matched, so those requests reached the host with no deal price.
+    const today = houseToday();
+    setDealClock(() => new Date());
+    const { host, king } = await house();
+    asHost(host);
+    await set({ roomId: king, night: today, price: 59 });
+    const r: any = await createBookingRequest({
+      host, guestName: "Minh", guestPhone: "408-555-0404", duration: 1, numberOfGuests: 1,
+      room: king, date: new Date(`${today}T00:00:00Z`) as any,
+    });
+    expect(r.notes).toBe(`Last-minute deal: $59 for the night of ${today}`);
+  });
 });

@@ -32,6 +32,15 @@ export const parseDealPrice = (typed: string): number | null => {
   return Number.isInteger(n) && n >= 1 && n <= 10_000 ? n : null;
 };
 
+// Today at the house, yyyy-MM-dd. A deal is for the house's tonight, and the
+// server lists deals by the house's day; a guest in Vietnam or Korea during the
+// house's evening is already a day ahead on their own clock, so reading their
+// clock dropped tonight's deal and labelled tomorrow's "Tonight's deal".
+// en-CA formats as yyyy-MM-dd.
+export const HOUSE_TIME_ZONE = "America/Los_Angeles";
+export const houseTodayKey = (now = new Date()) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: HOUSE_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+
 export type DealWhen = "tonight" | "tomorrow" | "later";
 
 export interface DealTag {

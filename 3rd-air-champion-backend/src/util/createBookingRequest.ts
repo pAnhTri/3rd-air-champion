@@ -1,6 +1,7 @@
 import BookingRequest from "../model/bookingRequestSchema";
 import { dropUsCountryCode } from "./usPhone";
 import { dealForRequest, dealNote } from "./lastMinuteDeal";
+import { keyOf } from "./houseNights";
 
 export interface NewBookingRequest {
   host: string;
@@ -41,7 +42,11 @@ export const createBookingRequest = async (r: NewBookingRequest, source = "") =>
   // A request for a room's last-minute night says so, so whoever confirms it
   // charges the price that was offered. Looked up here, never taken from the
   // caller, so a guest cannot write themselves a deal.
-  const deal = await dealForRequest(r.host, r.room, String(r.date).slice(0, 10)).catch(() => null);
+  // keyOf, not String(r.date): TiBook's form and TT come through the GraphQL
+  // mutation, whose Date scalar hands over a Date object, and String() of that
+  // reads "Sat Dec 12 ...", which matched no deal night. Only the assistant
+  // connector passed a plain string, so only its requests carried the note.
+  const deal = await dealForRequest(r.host, r.room, keyOf(r.date)).catch(() => null);
   const notes = [r.notes ?? "", deal ? dealNote(deal.price, deal.night) : ""].filter(Boolean).join("\n");
 
   return await new BookingRequest({

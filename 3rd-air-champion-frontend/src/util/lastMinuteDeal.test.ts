@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dealTagFor, dealsByKey, dealKey, parseDealPrice, suggestDealPrice, Deal } from "./lastMinuteDeal";
+import { dealTagFor, dealsByKey, dealKey, houseTodayKey, parseDealPrice, suggestDealPrice, Deal } from "./lastMinuteDeal";
 
 // A last-minute price: what the To Do suggests, what it accepts, and what
 // TiBook puts on a room's card.
@@ -64,4 +64,12 @@ it("finds a deal by room and night", () => {
   const map = dealsByKey([{ room: "king", night: TODAY, price: 59 }]);
   expect(map.get(dealKey("king", TODAY))?.price).toBe(59);
   expect(map.get(dealKey("king", "2026-12-12"))).toBeUndefined();
+});
+
+describe("the house's today", () => {
+  it("is the house's day, not the guest's", () => {
+    // 6pm Pacific on Dec 11 is already Dec 12 in Hanoi and in UTC.
+    expect(houseTodayKey(new Date("2026-12-12T02:00:00Z"))).toBe("2026-12-11");
+    expect(houseTodayKey(new Date("2026-12-12T09:00:00Z"))).toBe("2026-12-12");
+  });
 });

@@ -9,8 +9,7 @@ import { discountedNightly } from "../../util/loyaltyDiscount";
 import { priceRangeOf, priceRangeText } from "../../util/priceRange";
 import { useTiBookLang } from "../../contexts/TiBookLanguageContext";
 
-import { format } from "date-fns";
-import { Deal, dealTagFor } from "../../util/lastMinuteDeal";
+import { Deal, dealTagFor, houseTodayKey } from "../../util/lastMinuteDeal";
 
 const BACKEND = import.meta.env.VITE_BACKEND_ENDPOINT || "";
 const resolveUrl = (url: string) => url.startsWith("/") ? `${BACKEND}${url}` : url;
@@ -75,7 +74,7 @@ const RoomCard = ({
   const range = priceRangeOf(room.price);
   // Measured against what this guest would pay anyway, so a deal is only
   // called one where it is lower.
-  const deal = dealTagFor(deals, room.id, format(new Date(), "yyyy-MM-dd"), loyalRate ?? myRate ?? null);
+  const deal = dealTagFor(deals, room.id, houseTodayKey(), loyalRate ?? myRate ?? null);
   const roomChip = useRoomChip();
   // Same list the gallery pages through, so the count badge below cannot
   // promise more pictures than the gallery actually has.
