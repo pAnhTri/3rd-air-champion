@@ -419,9 +419,10 @@ writes:
   CloudFront change; `deploy.mjs` uploads it as HTML, uncached.
 - `/robots.txt` and `/sitemap.xml`.
 
-**Set the address when building:** `TIBOOK_PUBLIC_ORIGIN=https://<domain> npm
-run build`. Without it, everything points at the placeholder
-`https://tibook-domain.example` and the build warns. The connector address is
+**The address** is `TIBOOK_ORIGIN` in `tibookForAgents.ts`:
+`https://d1f5i4gx320d8t.cloudfront.net`, the link Meta's Muse was given.
+`TIBOOK_PUBLIC_ORIGIN=https://<domain> npm run build` overrides it (a custom
+domain later); a `.example` address makes the build warn. The connector address is
 that origin plus `/api/assistant/mcp`; assistants accept only HTTPS on a real
 domain, so the site must pass a POST to `/api/assistant/mcp` through to the
 backend. A GET on the connector without `Accept: text/event-stream` explains

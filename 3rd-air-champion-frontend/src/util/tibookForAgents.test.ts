@@ -8,6 +8,7 @@ import {
   isPlaceholderOrigin,
   llmsTxt,
   PLACEHOLDER_ORIGIN,
+  TIBOOK_ORIGIN,
   robotsTxt,
   sitemapXml,
 } from "./tibookForAgents";
@@ -23,8 +24,9 @@ const O = "https://tibook.test";
 const INDEX = readFileSync(resolve(__dirname, "../../index.html"), "utf8");
 
 describe("the address", () => {
-  it("is one placeholder until it is set, and says so", () => {
-    expect(cleanOrigin(undefined)).toBe(PLACEHOLDER_ORIGIN);
+  it("is TiBook's real address unless the build sets another, and a placeholder is caught", () => {
+    expect(cleanOrigin(undefined)).toBe(TIBOOK_ORIGIN);
+    expect(isPlaceholderOrigin(TIBOOK_ORIGIN)).toBe(false);
     expect(isPlaceholderOrigin(PLACEHOLDER_ORIGIN)).toBe(true);
     expect(isPlaceholderOrigin("https://ttbook.com")).toBe(false);
   });

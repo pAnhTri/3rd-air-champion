@@ -19,17 +19,22 @@ import { getRoomFacts, houseBathrooms, houseKitchen, houseParking } from "./room
 
 // ── The address ──────────────────────────────────────────────────────────────
 //
-// PLACEHOLDER. TiBook's public address was not known when this was written.
-// Set TIBOOK_PUBLIC_ORIGIN when building (`TIBOOK_PUBLIC_ORIGIN=https://… npm
-// run build`) or replace this line. `.example` is a reserved name that can
-// never resolve, so a build left on it points nowhere rather than somewhere
-// wrong — and the build says so (vite.config.ts).
+// TiBook's public address: the CloudFront site guests open TiBook at, and the
+// link Meta's Muse was given (host, 2026-12-13). Written here rather than left
+// to a build variable, because the build that ships is `npm run deploy` on the
+// host's machine and a forgotten variable would put a placeholder in /book's
+// canonical link — telling search engines the real page is a copy of one that
+// does not exist. TIBOOK_PUBLIC_ORIGIN still overrides it, for a domain later.
+export const TIBOOK_ORIGIN = "https://d1f5i4gx320d8t.cloudfront.net";
+
+// `.example` is a reserved name that never resolves; the build warns if the
+// address is ever set to one (vite.config.ts).
 export const PLACEHOLDER_ORIGIN = "https://tibook-domain.example";
 
 export const isPlaceholderOrigin = (origin: string) => /\.example(?:[:/]|$)/.test(origin);
 
 /** "https://host" with no trailing slash, whatever was typed. */
-export const cleanOrigin = (origin: string | undefined) => (origin?.trim() || PLACEHOLDER_ORIGIN).replace(/\/+$/, "");
+export const cleanOrigin = (origin: string | undefined) => (origin?.trim() || TIBOOK_ORIGIN).replace(/\/+$/, "");
 
 // The connector, through the same /api path the site's own calls use. Assistants
 // only accept a connector over HTTPS on a real domain, which is why it is the
