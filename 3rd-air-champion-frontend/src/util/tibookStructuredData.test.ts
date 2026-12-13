@@ -47,6 +47,25 @@ describe("TiBook's structured data", () => {
     expect(cozy.amenityFeature.map((f: any) => f.name)).not.toContain("Air conditioning");
   });
 
+  // Meta's Muse, asked to "book the private room" (2026-12), found nothing to
+  // match: "private" was only on some bathroom lines. Every room is a private
+  // room, and the bathroom is what differs — both said in those words.
+  it("says every room is a private room, and which have their own bathroom", () => {
+    const king: any = data.containsPlace[0];
+    const cozy: any = data.containsPlace[1];
+    expect(king.description).toMatch(/^Private room\./);
+    expect(cozy.description).toMatch(/^Private room\./);
+    const privateBath = (p: any) => p.amenityFeature.find((f: any) => f.name === "Private bathroom")?.value;
+    expect(privateBath(king)).toBe(true);
+    expect(privateBath(cozy)).toBe(false);
+    expect(data.description).toContain("Every room is a private room with a lock on the door: King has its own bathroom; Cozy shares a bathroom.");
+  });
+
+  it("does not claim every room is private when one has no facts to say so", () => {
+    const unknown = tibookStructuredData(host, [room({}), room({ id: "r9", name: "Attic", airbnbUrl: undefined })], "https://example.com/book");
+    expect(unknown.description).not.toContain("Every room is a private room");
+  });
+
   it("offers the public nightly range, never one figure", () => {
     expect(data.makesOffer[0].priceSpecification).toMatchObject({ minPrice: 75, maxPrice: 85, priceCurrency: "USD", unitText: "night" });
   });

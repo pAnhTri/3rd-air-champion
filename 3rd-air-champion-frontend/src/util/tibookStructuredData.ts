@@ -1,6 +1,6 @@
 import { roomType } from "./types/roomType";
 import { hostType } from "./types/hostType";
-import { getRoomFacts, getRoomPhotos, houseBathrooms, houseKitchen, houseParking } from "./roomFactsData";
+import { bathroomTypeOf, getRoomFacts, getRoomPhotos, houseBathrooms, houseKitchen, houseParking, roomTypeOf } from "./roomFactsData";
 import { priceRangeOf } from "./priceRange";
 
 // TiBook described in schema.org terms, for software rather than people.
@@ -24,6 +24,30 @@ import { priceRangeOf } from "./priceRange";
 
 const HOUSE_NAME = "TT House";
 
+const listOf = (names: string[]) =>
+  names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+
+// The answer to "book the private room" at house level, before an assistant
+// has looked at any one room: every room is private, and the bathroom is what
+// differs (roomTypeOf says why). Named from the facts of the rooms on show,
+// and said only when it is true of all of them, so a room added without facts
+// or with a different kind of space cannot be swept into "every room".
+const roomsInOneLine = (rooms: roomType[]) => {
+  const known = rooms.flatMap((r) => {
+    const facts = getRoomFacts(r.airbnbUrl);
+    return facts ? [{ name: r.name, facts }] : [];
+  });
+  if (known.length === 0 || known.length !== rooms.length) return "";
+  if (!known.every((r) => roomTypeOf(r.facts) === "Private room")) return "";
+  const own = known.filter((r) => bathroomTypeOf(r.facts) === "private").map((r) => r.name);
+  const shared = known.filter((r) => bathroomTypeOf(r.facts) === "shared").map((r) => r.name);
+  const bath = [
+    own.length ? `${listOf(own)} ${own.length === 1 ? "has its" : "have their"} own bathroom` : "",
+    shared.length ? `${listOf(shared)} share${shared.length === 1 ? "s" : ""} a bathroom` : "",
+  ].filter(Boolean).join("; ");
+  return `Every room is a private room with a lock on the door${bath ? `: ${bath}` : ""}. `;
+};
+
 export const tibookStructuredData = (host: hostType | null, rooms: roomType[], pageUrl: string) => {
   const shown = rooms.filter((r) => r.active !== false);
   const houseFeatures = [houseKitchen, houseParking, houseBathrooms, "Self check-in"];
@@ -38,6 +62,7 @@ export const tibookStructuredData = (host: hostType | null, rooms: roomType[], p
     description:
       `A five-room short-stay house in Silicon Valley, California, where the host lives. ` +
       `Its promise to guests: "Your comfort. Our mission." ` +
+      roomsInOneLine(shown) +
       `Requests are confirmed by the host by text; the street address is sent once a stay is confirmed.`,
     // Region only — the address is the guest's once the stay is confirmed.
     address: { "@type": "PostalAddress", addressRegion: "CA", addressCountry: "US" },
@@ -61,10 +86,16 @@ export const tibookStructuredData = (host: hostType | null, rooms: roomType[], p
         name: room.name,
         ...(facts
           ? {
-              description: `${facts.privacy}. ${facts.bathroom}.`,
+              // The room type leads, in the words a guest asks for ("the
+              // private room"), and the bathroom is a feature that is true or
+              // false — see roomTypeOf for the Muse booking that needed both.
+              description: [roomTypeOf(facts), facts.privacy, facts.bathroom].filter(Boolean).join(". ") + ".",
               occupancy: { "@type": "QuantitativeValue", maxValue: facts.maxGuests },
               bed: facts.beds.map((b) => b.label).join(", "),
-              amenityFeature: facts.highlights.map(feature),
+              amenityFeature: [
+                { "@type": "LocationFeatureSpecification", name: "Private bathroom", value: bathroomTypeOf(facts) === "private" },
+                ...facts.highlights.map(feature),
+              ],
             }
           : {}),
         ...(photos.length > 0 ? { image: photos } : {}),

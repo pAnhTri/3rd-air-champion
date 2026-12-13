@@ -7,11 +7,12 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import Host from "../model/hostSchema";
 import Room from "../model/roomSchema";
 import TTReviews from "../model/ttReviewsSchema";
-import { getRoomFacts, getRoomPhotos, houseBathrooms, houseKitchen, houseParking } from "../shared/generated/util/roomFactsData";
+import { bathroomTypeOf, getRoomFacts, getRoomPhotos, houseBathrooms, houseKitchen, houseParking, roomTypeOf } from "../shared/generated/util/roomFactsData";
 import { priceRangeOf, priceRangeText } from "../shared/generated/util/priceRange";
 import { cancellationHeadline, formatCancellationPolicy } from "../shared/generated/util/cancellationPolicy";
 import { addNights, houseToday, loadHouseNights } from "../util/houseNights";
 import { MAX_NIGHTS, findRoomByName, phoneLooksReal, readBack, readStay } from "../util/assistantStay";
+import { applyPreference, readRoomWords } from "../util/assistantRoomWords";
 import { createBookingRequest } from "../util/createBookingRequest";
 import { scrub } from "../shared/generated/util/guestScrub";
 import { phoneKey } from "../util/usPhone";
@@ -172,12 +173,70 @@ const priceText = (room: HouseRoom) => {
   return range ? priceRangeText(range) : null;
 };
 
+// "Private room" and "private"/"shared", in the words a guest asks in. Muse,
+// told to "book the private room", could not match it to any room: every room
+// is private, but nothing here said so (roomFactsData roomTypeOf has the
+// whole story). Null when a room has no facts, rather than a guess.
+const kindOf = (room: { airbnbUrl: string }) => {
+  const facts = getRoomFacts(room.airbnbUrl);
+  return {
+    room_type: facts ? roomTypeOf(facts) : null,
+    bathroom_type: facts ? bathroomTypeOf(facts) : null,
+  };
+};
+
+/**
+ * The rooms by what they are, for an assistant that sent a description
+ * ("private room", "the one with its own bathroom") where a room name goes.
+ * "There is no room called private room" sent it back no wiser; this tells it
+ * the one thing that differs, so it can ask the guest or pick.
+ */
+const roomsByKind = (rooms: { name: string; airbnbUrl: string }[]) => {
+  const kinds = rooms.map((r) => ({ name: r.name, ...kindOf(r) }));
+  const named = (pick: (k: (typeof kinds)[number]) => boolean) => kinds.filter(pick).map((k) => k.name).join(", ");
+  const allPrivate = kinds.length > 0 && kinds.every((k) => k.room_type === "Private room");
+  const own = named((k) => k.bathroom_type === "private");
+  const shared = named((k) => k.bathroom_type === "shared");
+  return [
+    allPrivate ? "Every room is a private room with a lock on the door; no room is shared with another guest." : "",
+    own ? `Own bathroom: ${own}.` : "",
+    shared ? `Shared bathroom: ${shared}.` : "",
+    `Send one of these room names: ${rooms.map((r) => r.name).join(", ")}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+};
+
+// A room as util/assistantRoomWords reads it: its facts as one line of words
+// to find "balcony" or "bathtub" in. The base rate is there only to order
+// "cheapest" and is never sent to the assistant — it sees the public range.
+const forWords = (room: HouseRoom) => {
+  const facts = getRoomFacts(room.airbnbUrl);
+  return {
+    room,
+    name: room.name,
+    maxGuests: facts?.maxGuests ?? null,
+    bathroom: facts ? bathroomTypeOf(facts) : null,
+    facts: facts ? [facts.privacy, facts.bathroom, ...facts.beds.map((b) => b.label), ...facts.highlights].join(" · ") : "",
+    price: room.price,
+  };
+};
+
+/** One room as a short line, for an assistant asking the guest to choose. */
+const roomOption = (room: HouseRoom) => ({
+  room: room.name,
+  ...kindOf(room),
+  max_guests: getRoomFacts(room.airbnbUrl)?.maxGuests ?? null,
+  price_per_night_usd: priceText(room),
+});
+
 /** What TiBook says about a room — nothing a stranger may not see. */
 const roomCard = (room: HouseRoom) => {
   const facts = getRoomFacts(room.airbnbUrl);
   const price = priceText(room);
   return {
     name: room.name,
+    ...kindOf(room),
     max_guests: facts?.maxGuests ?? null,
     beds: facts?.beds.map((b) => b.label) ?? [],
     bathroom: facts?.bathroom ?? null,
@@ -218,6 +277,17 @@ const INSTRUCTIONS = [
   "A sent request is not a booking. The host confirms each one by text to the guest's phone.",
   "Arrivals after midnight belong to the night before: a guest arriving at 1am on Tuesday is booked from Monday night.",
   "Prices are a nightly range; the host texts the exact price. Never quote a figure the tools did not give.",
+  // A guest asks for "the private room"; Muse could not turn that into a room
+  // name (2026-12). Said up front so the assistant knows the answer is "any
+  // of them" and the question that matters is the bathroom.
+  "Every room is a private room (room_type in list_rooms); none is shared with another guest. What differs is the bathroom: bathroom_type says whether a room has its own or shares one. If a guest asks for \"a private room\" without saying which, any room fits; ask whether they want their own bathroom.",
+  "",
+  // Each round trip is the guest waiting; Muse took several to get from "the
+  // private room" to a room (2026-12). These let one call do it.
+  "Shortcuts:",
+  "- room (in prepare_booking_request) and room_wants (in check_availability) take the guest's own words as well as a room name: \"king room\", \"private bath\", \"ensuite\", \"shared bathroom is fine\", \"cheapest\", \"biggest\", \"balcony\", \"bathtub\", \"sofa bed\". If exactly one free room fits the words and the party, it is used and room_chosen_because says why; if several fit, you get them to ask the guest about. Nothing is sent without the guest's yes either way.",
+  "- check_availability can be called without list_rooms first: each free room comes with its room type, bathroom and price range.",
+  "- Every answer that takes dates gives today_at_the_house (Pacific time). Work out \"tonight\", \"this weekend\" or \"next Friday\" from it, not from your own clock.",
 ].join("\n");
 
 const buildServer = (ip: string) => {
@@ -254,7 +324,7 @@ const buildServer = (ip: string) => {
     {
       title: "List the rooms",
       description:
-        "The house's rooms: how many guests each fits, beds, bathroom (private or shared), privacy, amenities, photos and the nightly price range. Call this before choosing a room for a guest.",
+        "The house's rooms: room type (every room is a private room), bathroom type (own or shared), how many guests each fits, beds, amenities, photos and the nightly price range. Call this before choosing a room for a guest.",
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -277,18 +347,33 @@ const buildServer = (ip: string) => {
         check_in: dayKey.describe("The first night of the stay, yyyy-MM-dd. A guest arriving after midnight starts the night before."),
         check_out: dayKey.describe("The morning the guest leaves, yyyy-MM-dd. Not a night."),
         guests: z.number().int().min(1).max(10).optional().describe("How many people are staying, if known. Rooms too small are left out."),
+        room_wants: z
+          .string()
+          .max(120)
+          .optional()
+          .describe("Optional: the guest's words for the room — a name, or \"private bath\", \"cheapest\", \"balcony\". Only rooms that fit are listed."),
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    guarded(async (args: { check_in: string; check_out: string; guests?: number }, host) => {
+    guarded(async (args: { check_in: string; check_out: string; guests?: number; room_wants?: string }, host) => {
       const today = houseToday();
       const stay = readStay(args.check_in, args.check_out, today);
       if (!stay.ok) return refuse(stay.error);
       const hostId = String(host._id);
-      const rooms = (await activeRooms(hostId)).filter((r) => {
+      const all = await activeRooms(hostId);
+      const wants = args.room_wants?.trim() ? readRoomWords(all.map(forWords), args.room_wants) : null;
+      const rooms = (wants?.read ? wants.rooms.map((w) => w.room) : all).filter((r) => {
         const max = getRoomFacts(r.airbnbUrl)?.maxGuests;
         return !args.guests || !max || args.guests <= max;
       });
+      // No room HAS what was asked for: say that, not "nothing is free", which
+      // would send the guest hunting other dates for a room that does not exist.
+      if (wants?.read && wants.rooms.length === 0)
+        return text({
+          today_at_the_house: today,
+          room_wants_understood_as: wants.understood,
+          no_room_has_all_of_it: `No room has ${wants.understood.join(" and ")}. ${roomsByKind(all)}`,
+        });
       const nights = await loadHouseNights(hostId, host.calendar, stay.nights[0], args.check_out, today);
       const freeOn = new Map(stay.nights.map((n) => [n, new Set(nights.freeRoomsOn(n).map((r) => r.id))]));
       const whole = rooms.filter((r) => stay.nights.every((n) => freeOn.get(n)!.has(r.id)));
@@ -296,15 +381,26 @@ const buildServer = (ip: string) => {
         .filter((r) => !whole.includes(r))
         .map((r) => ({ room: r.name, free_nights: stay.nights.filter((n) => freeOn.get(n)!.has(r.id)) }))
         .filter((r) => r.free_nights.length > 0);
+      // "cheapest" / "biggest" put the best first rather than hiding the rest:
+      // this is a list to choose from, not a choice.
+      const ordered = wants?.prefer
+        ? [...whole].sort((a, b) => (wants.prefer === "cheapest" ? a.price - b.price : (getRoomFacts(b.airbnbUrl)?.maxGuests ?? 0) - (getRoomFacts(a.airbnbUrl)?.maxGuests ?? 0)))
+        : whole;
       return text({
+        today_at_the_house: today,
         check_in: args.check_in,
         check_out: args.check_out,
         nights: stay.nights.length,
-        free_for_the_whole_stay: whole.map((r) => ({
-          room: r.name,
-          max_guests: getRoomFacts(r.airbnbUrl)?.maxGuests ?? null,
-          price_per_night_usd: priceText(r),
-        })),
+        ...(wants
+          ? {
+              room_wants_understood_as: wants.read
+                ? wants.understood
+                : `Not understood, so every room is listed. ${roomsByKind(all)}`,
+            }
+          : {}),
+        // The kind beside the name, so "a private room with its own bathroom"
+        // is answered from this list without a second call.
+        free_for_the_whole_stay: ordered.map(roomOption),
         free_for_some_nights: some,
         ...(whole.length === 0
           ? {
@@ -370,7 +466,12 @@ const buildServer = (ip: string) => {
       description:
         "Checks a stay and returns it read back in words, with a confirmation_id. Nothing is sent. Show the guest the read_back exactly as given; call send_booking_request only after they confirm it.",
       inputSchema: {
-        room: z.string().max(60).describe("The room's name, as list_rooms gives it."),
+        room: z
+          .string()
+          .max(120)
+          .describe(
+            "The room's name, or the guest's own words for it: \"king room\", \"private bath\", \"cheapest\", \"balcony\". Used when exactly one free room fits; otherwise you get the rooms to ask the guest about.",
+          ),
         check_in: dayKey.describe("The first night, yyyy-MM-dd. A guest arriving after midnight starts the night before."),
         check_out: dayKey.describe("The morning the guest leaves, yyyy-MM-dd."),
         guests: z.number().int().min(1).max(10).describe("How many people are staying."),
@@ -390,17 +491,50 @@ const buildServer = (ip: string) => {
         if (!stay.ok) return refuse(stay.error);
         const hostId = String(host._id);
         const rooms = await activeRooms(hostId);
-        const room = findRoomByName(rooms, args.room);
-        if (!room) return refuse(`There is no room called "${args.room}". The rooms are: ${rooms.map((r) => r.name).join(", ")}.`);
-        const max = getRoomFacts(room.airbnbUrl)?.maxGuests;
-        if (max && args.guests > max)
-          return refuse(`${room.name} fits ${max} guest${max === 1 ? "" : "s"}. Check list_rooms for a room that fits ${args.guests}.`);
         const name = args.guest_name.trim();
         if (!name) return refuse("Send the guest's name.");
         if (!phoneLooksReal(args.guest_phone)) return refuse("Send the guest's phone number, with its area code.");
 
         const nights = await loadHouseNights(hostId, host.calendar, stay.nights[0], args.check_out, today);
-        const taken = stay.nights.filter((n) => !nights.freeRoomsOn(n).some((r) => r.id === room.id));
+        const freeAll = (r: HouseRoom) => stay.nights.every((n) => nights.freeRoomsOn(n).some((f) => f.id === r.id));
+
+        // An exact name is taken as it is, and its refusals below stay exact
+        // ("King fits 3 guests", "King is taken on …"). Anything else is the
+        // guest's words, read by util/assistantRoomWords.
+        let room = findRoomByName(rooms, args.room);
+        let chosenBecause: string[] | null = null;
+        if (!room) {
+          const words = readRoomWords(rooms.map(forWords), args.room);
+          if (!words.read) return refuse(`There is no room called "${args.room}". ${roomsByKind(rooms)}`);
+          if (words.rooms.length === 0) return refuse(`No room has ${words.understood.join(" and ")}. ${roomsByKind(rooms)}`);
+          const fits = (r: HouseRoom) => (getRoomFacts(r.airbnbUrl)?.maxGuests ?? Infinity) >= args.guests;
+          const open = applyPreference(
+            words.rooms.filter((w) => fits(w.room) && freeAll(w.room)),
+            words.prefer,
+          ).map((w) => w.room);
+          if (open.length === 0)
+            return refuse(
+              `Read "${args.room}" as ${words.understood.join(" and ")}: ${words.rooms.map((w) => w.room.name).join(", ")}. ` +
+                `None of them is free every night for ${args.guests} guest${args.guests === 1 ? "" : "s"}. Call check_availability for the rooms that are.`,
+            );
+          // Several fit: the guest chooses. Not an error — the assistant asks
+          // and comes back with a name, and no confirmation is handed out.
+          if (open.length > 1)
+            return text({
+              need_room_choice: true,
+              today_at_the_house: today,
+              room_understood_as: words.understood,
+              free_rooms_that_fit: open.map(roomOption),
+              next: `Ask the guest which of these they want${open.some((r) => kindOf(r).bathroom_type === "shared") && open.some((r) => kindOf(r).bathroom_type === "private") ? " (the bathroom is the main difference)" : ""}, then call prepare_booking_request again with that room's name.`,
+            });
+          room = open[0];
+          chosenBecause = words.understood;
+        }
+        const max = getRoomFacts(room.airbnbUrl)?.maxGuests;
+        if (max && args.guests > max)
+          return refuse(`${room.name} fits ${max} guest${max === 1 ? "" : "s"}. Check list_rooms for a room that fits ${args.guests}.`);
+        const chosen = room;
+        const taken = stay.nights.filter((n) => !nights.freeRoomsOn(n).some((r) => r.id === chosen.id));
         if (taken.length > 0)
           return refuse(`${room.name} is taken on ${taken.join(", ")}. Call check_availability for rooms free on these nights.`);
 
@@ -422,6 +556,20 @@ const buildServer = (ip: string) => {
         const full = host.cancellationFullRefundDays;
         return text({
           confirmation_id: id,
+          today_at_the_house: today,
+          // Said when the room came from the guest's words, so the assistant
+          // can tell them why it is this room; the read-back names it as well.
+          ...(chosenBecause
+            ? {
+                room_chosen_because: chosenBecause[0].startsWith("any room")
+                  ? `${room.name} is the only room free on these nights for ${args.guests}. Every room is a private room.`
+                  : chosenBecause.some((c) => c === "the lowest price" || c === "the most space")
+                    ? // "cheapest"/"biggest" narrowed several free rooms to one;
+                      // saying "the only room free" would be untrue.
+                      `${room.name} is the free room for ${args.guests} with ${chosenBecause.join(" and ")}.`
+                    : `${room.name} is the only room free on these nights for ${args.guests} with ${chosenBecause.join(" and ")}.`,
+              }
+            : {}),
           read_back: readBack({
             roomName: room.name,
             nights: stay.nights,
