@@ -48,8 +48,13 @@ const BATH = String.raw`(?:bath(?:room)?s?|restroom|toilet|wc|shower)`;
 // Each phrase and what it means. Tested against the guest's words lowercased,
 // with punctuation turned into spaces.
 const OWN_BATH = new RegExp(
-  String.raw`\b(?:private|own|attached|personal|separate|dedicated|in[ -]?room|inside)\s+(?:\w+\s+)?${BATH}|\ben[ -]?suite\b|\b${BATH}\s+(?:of\s+(?:my|its|their)\s+own|attached|inside|in\s+the\s+room)\b|\bno\s+shar(?:ed|ing)\b|\bnot\s+shared\b`,
+  String.raw`\b(?:private|own|attached|personal|separate|dedicated|in[ -]?room|inside)\s+(?:\w+\s+)?${BATH}|\ben[ -]?suite\b|\b${BATH}\s+(?:of\s+(?:my|its|their)\s+own|attached|inside|in\s+the\s+room)\b|\b(?:no|not)\s+shar(?:ed|ing)\s+(?:(?:a|the)\s+)?${BATH}|\b${BATH}\s+(?:is\s+)?not\s+shared\b`,
 );
+// "not shared" with no bathroom word counts only when it is all the guest
+// said. Anywhere else it was read as the bathroom even in "a private room, not
+// shared with anyone", which is about the room, and Chill and Cozy were
+// dropped from a guest who never mentioned a bathroom.
+const BARE_NOT_SHARED = /^(?:not\s+shared|no\s+shar(?:ed|ing))$/;
 const SHARED_BATH = new RegExp(String.raw`\bshar(?:ed|e|ing)\s+(?:a\s+|the\s+)?${BATH}|\b${BATH}\s+(?:is\s+)?shared\b|\bcommon\s+${BATH}|\bhall(?:way)?\s+${BATH}`);
 const CHEAPEST = /\b(?:cheap(?:est|er)?|budget|lowest\s+(?:price|rate|cost)|least\s+expensive|most\s+affordable|affordable|inexpensive|economy|basic)\b/;
 // "big TV" is the television, not the room: those words are left to FEATURES.
@@ -82,6 +87,17 @@ const FEATURES: { asked: RegExp; label: string; has: RegExp }[] = [
 // treating the guest's words as not understood.
 const ANY_ROOM = /\b(?:private|lock(?:able|ed)?|own\s+room|quiet|any|whichever|available|free|open|room)\b/;
 
+// Rooms whose names are also everyday words a guest describes a room with:
+// "something cozy and quiet", "a cute room with a private bath". Read as the
+// room's NAME only when the guest plainly means the name: written with a
+// capital ("Cozy"), "the cozy room", "room cozy" ("Room: Cozy"), or the name
+// alone. Otherwise "cozy and quiet" picked Cozy (a shared bathroom) as the only
+// room, and "a cute room with a private bath" was refused although Cute has one.
+const WORD_NAMES = /^(?:cute|chill|cozy|cosy)$/;
+const meansTheName = (said: string, q: string, name: string) =>
+  new RegExp(String.raw`\b${escape(name.charAt(0).toUpperCase() + name.slice(1))}\b`).test(said) ||
+  new RegExp(String.raw`^(?:the\s+)?${escape(name)}(?:\s+room)?$|\bthe\s+${escape(name)}\s+room\b|\broom\s+${escape(name)}\b`).test(q);
+
 const clean = (s: string) =>
   s.toLowerCase().replace(/[’']s\b/g, "").replace(/[^a-z0-9/ -]+/g, " ").replace(/\s+/g, " ").trim();
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\/-]/g, "\$&");
@@ -105,7 +121,9 @@ export const readRoomWords = <R extends RoomForWords>(rooms: R[], said: unknown)
   // Longest name first, so a "ChillChill" would not be read as "Chill".
   const named: R[] = [];
   for (const r of [...rooms].sort((a, b) => b.name.length - a.name.length)) {
-    const re = new RegExp(String.raw`\b${escape(clean(r.name))}\b(?![ -]?(?:size|sized|bed))`, "g");
+    const name = clean(r.name);
+    const re = new RegExp(String.raw`\b${escape(name)}\b(?![ -]?(?:size|sized|bed))`, "g");
+    if (WORD_NAMES.test(name) && !meansTheName(said, q, name)) continue;
     if (re.test(q)) {
       named.push(r);
       q = q.replace(re, " ");
@@ -119,7 +137,7 @@ export const readRoomWords = <R extends RoomForWords>(rooms: R[], said: unknown)
     left = left.filter(pick);
     understood.push(label);
   };
-  if (OWN_BATH.test(q)) keep("its own bathroom", (r) => r.bathroom === "private");
+  if (OWN_BATH.test(q) || BARE_NOT_SHARED.test(q)) keep("its own bathroom", (r) => r.bathroom === "private");
   else if (SHARED_BATH.test(q)) keep("a shared bathroom", (r) => r.bathroom === "shared");
   for (const f of FEATURES) if (f.asked.test(q)) keep(f.label, (r) => f.has.test(r.facts));
   const prefer: Preference | null = CHEAPEST.test(q) ? "cheapest" : BIGGEST.test(q) ? "biggest" : null;

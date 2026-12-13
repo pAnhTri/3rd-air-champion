@@ -54,7 +54,29 @@ describe("a room named the way a guest says it", () => {
   });
 });
 
+describe("a room name that is also an everyday word", () => {
+  it("reads cozy, cute and chill as words unless the guest means the name", () => {
+    // Read as names, "cozy and quiet" picked Cozy (shared bathroom) as the
+    // only room, and "a cute room with a private bath" was refused.
+    expect(names("something cozy and quiet").sort()).toEqual(["Chill", "Cozy", "Cute", "King", "Queen"]);
+    expect(names("a cute room with private bath").sort()).toEqual(["Cute", "King", "Queen"]);
+    expect(names("a chill place to stay, shared bathroom is fine").sort()).toEqual(["Chill", "Cozy"]);
+  });
+
+  it("still reads the name when the guest means it", () => {
+    expect(names("Cozy")).toEqual(["Cozy"]);
+    expect(names("cozy")).toEqual(["Cozy"]);
+    expect(names("the cute room")).toEqual(["Cute"]);
+    expect(names("I'd like Chill please")).toEqual(["Chill"]);
+  });
+});
+
 describe("a room described rather than named", () => {
+  it("reads 'not shared' about the room as the room, not the bathroom", () => {
+    expect(names("a private room, not shared with anyone").sort()).toEqual(["Chill", "Cozy", "Cute", "King", "Queen"]);
+    expect(names("bathroom not shared").sort()).toEqual(["Cute", "King", "Queen"]);
+  });
+
   it("reads every way of asking for its own bathroom", () => {
     for (const said of ["private bath", "private bathroom", "own bathroom", "ensuite", "en-suite", "attached bathroom", "bathroom inside the room", "not shared"]) {
       expect([said, names(said).sort()]).toEqual([said, ["Cute", "King", "Queen"]]);

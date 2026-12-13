@@ -563,7 +563,11 @@ const buildServer = (ip: string) => {
             ? {
                 room_chosen_because: chosenBecause[0].startsWith("any room")
                   ? `${room.name} is the only room free on these nights for ${args.guests}. Every room is a private room.`
-                  : `${room.name} is the only room free on these nights for ${args.guests} with ${chosenBecause.join(" and ")}.`,
+                  : chosenBecause.some((c) => c === "the lowest price" || c === "the most space")
+                    ? // "cheapest"/"biggest" narrowed several free rooms to one;
+                      // saying "the only room free" would be untrue.
+                      `${room.name} is the free room for ${args.guests} with ${chosenBecause.join(" and ")}.`
+                    : `${room.name} is the only room free on these nights for ${args.guests} with ${chosenBecause.join(" and ")}.`,
               }
             : {}),
           read_back: readBack({

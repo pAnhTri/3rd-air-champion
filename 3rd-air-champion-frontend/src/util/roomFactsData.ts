@@ -438,8 +438,13 @@ export const roomTypeOf = (facts: roomFacts): "Private room" | null =>
 
 // "Shared" first, the same test TT uses (askTT, "private bathroom" /
 // "shared bathroom"), so the two never sort a room differently.
-export const bathroomTypeOf = (facts: roomFacts): "private" | "shared" =>
-  facts.bathroom.startsWith("Shared") ? "shared" : "private";
+//
+// "private" only on a positive match, like roomTypeOf: the first version
+// called anything not starting "Shared" private, so a room redone as
+// "Bathroom down the hall, shared with ..." would have been sold to guests
+// and assistants as having its own bathroom.
+export const bathroomTypeOf = (facts: roomFacts): "private" | "shared" | null =>
+  facts.bathroom.startsWith("Shared") ? "shared" : facts.bathroom.startsWith("Private") ? "private" : null;
 
 export const getRoomPhotos = (room: roomType): string[] => {
   const listing = getRoomFacts(room.airbnbUrl)?.photos ?? [];
