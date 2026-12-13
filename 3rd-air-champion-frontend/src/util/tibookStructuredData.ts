@@ -2,6 +2,7 @@ import { roomType } from "./types/roomType";
 import { hostType } from "./types/hostType";
 import { bathroomTypeOf, getRoomFacts, getRoomPhotos, houseBathrooms, houseKitchen, houseParking, roomTypeOf } from "./roomFactsData";
 import { priceRangeOf } from "./priceRange";
+import { bookingActions } from "./tibookForAgents";
 
 // TiBook described in schema.org terms, for software rather than people.
 //
@@ -119,11 +120,10 @@ export const tibookStructuredData = (host: hostType | null, rooms: roomType[], p
         },
       ];
     }),
-    potentialAction: {
-      "@type": "ReserveAction",
-      target: pageUrl,
-      description: "Ask to book on TiBook. Nothing is booked until the host confirms.",
-    },
+    // On TiBook for a person, through the connector for an assistant. The
+    // connector used to go unmentioned, and Muse reported that TiBook had no
+    // way in for an AI agent (2026-12-13) — see tibookForAgents.
+    potentialAction: bookingActions(new URL(pageUrl).origin),
   };
 };
 

@@ -679,7 +679,23 @@ router.post("/mcp", async (req: Request, res: any) => {
 // Stateless, so there is no stream to open and no session to end.
 const notAllowed = (_req: Request, res: any) =>
   res.status(405).json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null });
-router.get("/mcp", notAllowed);
 router.delete("/mcp", notAllowed);
+
+// A GET is either an MCP client asking to open a stream (it accepts
+// text/event-stream), which this stateless server answers 405 as the protocol
+// expects — or a person, or an assistant's page reader, opening the address
+// TiBook's llms.txt gives (frontend util/tibookForAgents). Those used to get a
+// bare "Method not allowed" and could reasonably conclude nothing was here, as
+// Muse did about TiBook (2026-12-13). They get what this is and how to use it.
+router.get("/mcp", (req: Request, res: any) => {
+  if (String(req.headers.accept ?? "").includes("text/event-stream")) return notAllowed(req, res);
+  res.status(200).json({
+    name: `TiBook connector — ${HOUSE_NAME}`,
+    what: `An MCP server (Streamable HTTP) for AI assistants booking a stay at ${HOUSE_NAME}, a five-room house in Silicon Valley. No sign-in.`,
+    how: "Add this address to your assistant as a custom MCP connector, then send JSON-RPC by POST.",
+    tools: ["list_rooms", "check_availability", "house_info", "prepare_booking_request", "send_booking_request"],
+    booking: "A sent request is not a booking: the host confirms each one by text to the guest's phone.",
+  });
+});
 
 export default router;

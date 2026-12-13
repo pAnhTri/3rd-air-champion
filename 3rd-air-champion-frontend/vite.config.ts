@@ -2,12 +2,53 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { bookHtml, cleanOrigin, isPlaceholderOrigin, llmsTxt, robotsTxt, sitemapXml } from "./src/util/tibookForAgents";
+import { STRUCTURED_DATA_ID } from "./src/util/tibookStructuredData";
+
+// TiBook as AI assistants can read it without running it: /llms.txt,
+// /robots.txt, /sitemap.xml, and `dist/book` — index.html with TiBook's head and
+// a plain-words <noscript>. Why, and what each says: src/util/tibookForAgents.
+//
+// `book` has no extension on purpose. S3 serves the object named "book" for a
+// request to /book, so the page gets its own head without touching CloudFront;
+// deploy.mjs uploads it as text/html, uncached like index.html (it names the
+// same hashed scripts). A path with no object still falls back to index.html,
+// as before.
+const tibookForAgents = () => {
+  let outDir = "dist";
+  return {
+    name: "tibook-for-agents",
+    apply: "build" as const,
+    configResolved(config: { root: string; build: { outDir: string } }) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      const origin = cleanOrigin(process.env.TIBOOK_PUBLIC_ORIGIN);
+      if (isPlaceholderOrigin(origin)) {
+        // Loud, not fatal: a placeholder build still runs everywhere, it just
+        // tells assistants an address that does not exist.
+        console.warn(
+          `\n⚠  tibook-for-agents: TiBook's public address is the placeholder ${origin}.\n` +
+            `   Build with TIBOOK_PUBLIC_ORIGIN=https://<tibook domain> before deploying, or llms.txt and /book point nowhere.\n`,
+        );
+      }
+      const index = readFileSync(resolve(outDir, "index.html"), "utf8");
+      writeFileSync(resolve(outDir, "book"), bookHtml(index, origin, STRUCTURED_DATA_ID));
+      writeFileSync(resolve(outDir, "llms.txt"), llmsTxt(origin));
+      writeFileSync(resolve(outDir, "robots.txt"), robotsTxt(origin));
+      writeFileSync(resolve(outDir, "sitemap.xml"), sitemapXml(origin));
+    },
+  };
+};
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    tibookForAgents(),
     {
       name: "remove-duplicate-manifest",
       transformIndexHtml: {
