@@ -63,6 +63,18 @@ export const urlBase64ToUint8Array = (base64: string): Uint8Array<ArrayBuffer> =
   return out;
 };
 
+/**
+ * Whether a browser's existing subscription was made with this key. If the
+ * server's VAPID keys are ever regenerated, the old subscription can never be
+ * pushed to again (the push service answers 403), so reusing it would show
+ * "Alerts on" while nothing arrives. Unknown (null) counts as different.
+ */
+export const sameServerKey = (existing: ArrayBuffer | null | undefined, wanted: Uint8Array): boolean => {
+  if (!existing) return false;
+  const a = new Uint8Array(existing);
+  return a.length === wanted.length && a.every((b, i) => b === wanted[i]);
+};
+
 export const fetchPushKey = async (token: string): Promise<{ on: boolean; publicKey?: string }> =>
   (await axios.get(`${BACKEND_ENDPOINT}/push/key`, auth(token))).data;
 
@@ -88,12 +100,19 @@ export const turnAlertsOn = async (token: string, who: string): Promise<"on" | "
   if (permission === "denied") return "blocked";
   if (permission !== "granted") return "dismissed";
   const reg = await registration();
-  const existing = await reg.pushManager.getSubscription();
+  const serverKey = urlBase64ToUint8Array(key.publicKey);
+  let existing = await reg.pushManager.getSubscription();
+  if (existing && !sameServerKey(existing.options?.applicationServerKey, serverKey)) {
+    // Made under an old key: drop it and subscribe afresh. The server forgets
+    // the old row the first time a push to it is refused.
+    await existing.unsubscribe();
+    existing = null;
+  }
   const subscription =
     existing ??
     (await reg.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(key.publicKey),
+      applicationServerKey: serverKey,
     }));
   await axios.post(`${BACKEND_ENDPOINT}/push/subscribe`, { subscription: subscription.toJSON(), who }, auth(token));
   return "on";

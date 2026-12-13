@@ -248,6 +248,16 @@ describe("phone notifications", () => {
     expect(await PushSubscription.countDocuments({ host })).toBe(0);
   });
 
+  // 403 = subscribed under an old VAPID key; it will never get through again.
+  it("forgets a phone subscribed under a key the server no longer has", async () => {
+    const { host, king } = await house();
+    await subscribe(host);
+    refuse = 403;
+    await guestAsks(host, king, "2026-12-20");
+    await flushBookingRequestAlerts();
+    expect(await PushSubscription.countDocuments({ host })).toBe(0);
+  });
+
   it("keeps a phone when the push service is only having a bad moment", async () => {
     const { host, king } = await house();
     await subscribe(host);

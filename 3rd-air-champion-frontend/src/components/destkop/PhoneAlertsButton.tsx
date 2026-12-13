@@ -92,7 +92,7 @@ const PhoneAlertsButton = ({ token }: { token: string }) => {
     state === "ios-needs-install"
       ? "To get alerts on an iPhone, add TiMag to the Home Screen and open it from there."
       : state === "unsupported"
-        ? "This browser cannot show alerts. Chrome on your phone can."
+        ? "This browser cannot show alerts. Samsung Internet or Chrome on your phone can."
         : state === "blocked"
           ? "Alerts are blocked for TiMag. Allow notifications in the browser's site settings, then come back."
           : note;

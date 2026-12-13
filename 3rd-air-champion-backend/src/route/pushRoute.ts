@@ -13,6 +13,22 @@ router.use(requireManager as any);
 
 const hostOf = (req: Request) => String((req as any).user.hostId);
 
+// Express 4 does not catch a rejected async handler, and server.ts has no
+// unhandledRejection hook, so one Mongo error here (mongod down, or two
+// subscribes racing into a duplicate-key error) would take the whole backend
+// down with it. Every handler goes through this, as every other route does
+// its own try/catch.
+const safe =
+  (fn: (req: Request, res: any) => Promise<unknown>) =>
+  async (req: Request, res: any) => {
+    try {
+      await fn(req, res);
+    } catch (err: any) {
+      console.error("push route:", err?.message ?? err);
+      if (!res.headersSent) res.status(500).json({ error: "Could not change phone alerts. Try again." });
+    }
+  };
+
 // What TiMag needs to subscribe. `on: false` when the server has no VAPID keys
 // yet, so TiMag can say alerts are not set up instead of offering a button
 // that cannot work.
@@ -29,7 +45,7 @@ const isPushEndpoint = (v: unknown): v is string => {
   }
 };
 
-router.post("/subscribe", async (req: Request, res: any) => {
+router.post("/subscribe", safe(async (req: Request, res: any) => {
   if (!pushConfigured()) return res.status(409).json({ error: "Phone alerts are not set up on the server yet." });
   const sub = req.body?.subscription;
   const p256dh = sub?.keys?.p256dh;
@@ -46,19 +62,19 @@ router.post("/subscribe", async (req: Request, res: any) => {
     { upsert: true },
   );
   res.status(200).json({ on: true });
-});
+}));
 
 // Only this account's own row can be removed, so knowing an endpoint is not
 // enough to switch off someone else's alerts.
-router.post("/unsubscribe", async (req: Request, res: any) => {
+router.post("/unsubscribe", safe(async (req: Request, res: any) => {
   const endpoint = req.body?.endpoint;
   if (typeof endpoint !== "string") return res.status(400).json({ error: "endpoint is required" });
   await PushSubscription.deleteOne({ endpoint, host: hostOf(req) });
   res.status(200).json({ on: false });
-});
+}));
 
 // "Send a test" in TiMag, so the host knows it works before a guest needs it.
-router.post("/test", async (req: Request, res: any) => {
+router.post("/test", safe(async (req: Request, res: any) => {
   if (!pushConfigured()) return res.status(409).json({ error: "Phone alerts are not set up on the server yet." });
   const result = await pushToHost(hostOf(req), {
     title: "TiMag alerts are on",
@@ -67,6 +83,6 @@ router.post("/test", async (req: Request, res: any) => {
     url: "/",
   });
   res.status(200).json(result);
-});
+}));
 
 export default router;

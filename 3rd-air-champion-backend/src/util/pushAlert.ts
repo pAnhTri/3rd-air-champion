@@ -62,7 +62,10 @@ const enabled = () => forceEnabled || pushConfigured();
 /**
  * Sends one notification to every browser on the account. A browser whose
  * subscription is gone (uninstalled, permission withdrawn) answers 404 or 410,
- * and is forgotten so it is not tried again on every request.
+ * and is forgotten so it is not tried again on every request. 403 too: the
+ * push service says that when the subscription was made with a different
+ * VAPID key (keys regenerated on the server), and no retry will ever get
+ * through. TiMag re-subscribes with the new key (util/pushOperations).
  */
 export const pushToHost = async (hostId: string, payload: object) => {
   if (!enabled()) return { sent: 0, removed: 0 };
@@ -75,7 +78,7 @@ export const pushToHost = async (hostId: string, payload: object) => {
         await sender({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(payload));
         sent += 1;
       } catch (err: any) {
-        if (err?.statusCode === 404 || err?.statusCode === 410) {
+        if (err?.statusCode === 403 || err?.statusCode === 404 || err?.statusCode === 410) {
           await PushSubscription.deleteOne({ _id: s._id });
           removed += 1;
         }

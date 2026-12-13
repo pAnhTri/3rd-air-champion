@@ -138,7 +138,7 @@ phoneRouter.post("/next", async (req: Request, res: any) => {
 // request (host, 2026-12-13: "we are able to send the text auto to the guest"
 // — so the phone that already does that can text them too). Free, unlike an
 // SMS service, and it needs nothing new on the phone but a second macro that
-// asks here every couple of minutes and texts the host's own number, which the
+// asks here every 30 seconds and texts the host's own number, which the
 // macro holds itself: TiMag has no phone number for the host, and the answer
 // never needs one.
 //

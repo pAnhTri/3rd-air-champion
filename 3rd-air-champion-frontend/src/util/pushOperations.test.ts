@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertSupport, urlBase64ToUint8Array } from "./pushOperations";
+import { alertSupport, sameServerKey, urlBase64ToUint8Array } from "./pushOperations";
 
 const android = {
   hasServiceWorker: true,
@@ -53,5 +53,19 @@ describe("urlBase64ToUint8Array", () => {
     const bytes = urlBase64ToUint8Array(key);
     expect(bytes.length).toBe(65);
     expect(bytes[0]).toBe(0x04); // uncompressed P-256 point
+  });
+});
+
+describe("sameServerKey", () => {
+  // A subscription made under old VAPID keys is never reached again; TiMag
+  // must notice and subscribe afresh instead of reusing it.
+  const key = new Uint8Array([4, 1, 2, 3]);
+  it("reuses a subscription made with this key", () => {
+    expect(sameServerKey(new Uint8Array([4, 1, 2, 3]).buffer, key)).toBe(true);
+  });
+  it("replaces one made with another key, or with no key on record", () => {
+    expect(sameServerKey(new Uint8Array([4, 9, 2, 3]).buffer, key)).toBe(false);
+    expect(sameServerKey(new Uint8Array([4, 1, 2]).buffer, key)).toBe(false);
+    expect(sameServerKey(null, key)).toBe(false);
   });
 });
