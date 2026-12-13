@@ -18,6 +18,8 @@ import { format as formatLocal, addDays } from "date-fns";
 import { DANGER_BUTTON, SWIPE_DELETE } from "../shared/dangerButton";
 import StayChangeRequestsPanel from "./StayChangeRequestsPanel";
 import { HostStayChangeRequest, fetchHostStayChanges } from "../../util/stayChangeOperations";
+import { mergeNewById, startLivePoll } from "../../util/livePoll";
+import PhoneAlertsButton from "./PhoneAlertsButton";
 
 type RequestOutcome =
   | { type: "booked" }
@@ -710,11 +712,35 @@ const BookingRequestManagerModal = ({
 
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+  // Requests deleted here whose delete may still be on its way to the server,
+  // so a poll landing in between does not put them back on the list.
+  const deletedIdsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     fetchBookingRequestsByHost(hostId, token)
       .then((reqs) => setRequests(reqs ?? []))
       .catch(() => setRequests([]))
       .finally(() => setLoading(false));
+  }, [hostId, token]);
+
+  // A guest who sends a request while this list is open used to be invisible
+  // until it was closed and opened again — the badge outside moved, the list
+  // in front of the host did not. Ask again on the same cadence as the badge
+  // and add only what is new: this list changes rows on screen before the
+  // server confirms, so a wholesale replace could undo an accept mid-click.
+  // The first fetch is the one above, so the loop starts one beat later.
+  useEffect(() => {
+    let live = true;
+    let first = true;
+    const stop = startLivePoll(() => {
+      if (first) { first = false; return; }
+      fetchBookingRequestsByHost(hostId, token)
+        .then((reqs) => {
+          if (live) setRequests((prev) => mergeNewById(prev, (reqs ?? []) as BookingRequest[], deletedIdsRef.current));
+        })
+        .catch(() => {});
+    }, { visibleMs: 10_000, hiddenMs: 30_000 });
+    return () => { live = false; stop(); };
   }, [hostId, token]);
 
   useEffect(() => {
@@ -892,6 +918,7 @@ const BookingRequestManagerModal = ({
   };
 
   const handleDeleteGroup = (ids: string[]) => {
+    ids.forEach((id) => deletedIdsRef.current.add(id));
     setRequests((prev) => prev.filter((r) => !ids.includes(r.id)));
     ids.forEach((id) => deleteBookingRequest(id, token).catch(() => {}));
   };
@@ -1133,6 +1160,7 @@ const BookingRequestManagerModal = ({
             </span>
           )}
         </button>
+        <PhoneAlertsButton token={token} />
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-3">

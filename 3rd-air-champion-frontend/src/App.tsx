@@ -103,7 +103,26 @@ function App() {
   // Staffing badge. Somebody is waiting to be told their claim counts, and until
   // now the only way to find out was to open the panel and look.
   const [staffPendingCount, setStaffPendingCount] = useState(0);
-  const [isRequestManagerOpen, setIsRequestManagerOpen] = useState(false);
+  // Opened straight away when TiMag is launched from a booking-request alert
+  // (public/push-sw.js opens "/?open=requests"), so the tap lands on the
+  // request rather than on the calendar with a badge to find.
+  const [isRequestManagerOpen, setIsRequestManagerOpen] = useState(
+    () => new URLSearchParams(window.location.search).get("open") === "requests",
+  );
+  useEffect(() => {
+    // Take the flag back out of the address, or every reload would reopen it.
+    if (new URLSearchParams(window.location.search).has("open")) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+    }
+    // TiMag already open when the alert is tapped: the worker focuses this
+    // window and asks for Requests instead of loading a second copy.
+    if (!("serviceWorker" in navigator)) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === "timag-open" && e.data.open === "requests") setIsRequestManagerOpen(true);
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, []);
   // Guests writing in from TiBook, and how many of them are still waiting on a
   // reply — its own badge, because a question nobody has answered is a
   // different job from a booking nobody has accepted.

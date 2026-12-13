@@ -1,6 +1,9 @@
 import express, { Request } from "express";
 import Host from "../model/hostSchema";
 import SentReminder from "../model/sentReminderSchema";
+import BookingRequest from "../model/bookingRequestSchema";
+import Room from "../model/roomSchema";
+import { bookingRequestAlert } from "../util/bookingRequestAlert";
 import { requireManager } from "../middleware/requireManager";
 import {
   PHONE_SENDER,
@@ -126,6 +129,82 @@ phoneRouter.post("/next", async (req: Request, res: any) => {
       });
     }
     return res.status(200).json({ due: false, reason: "Nothing to send." });
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message });
+  }
+});
+
+// A text to the HOST, from the same phone, when a guest sends a booking
+// request (host, 2026-12-13: "we are able to send the text auto to the guest"
+// — so the phone that already does that can text them too). Free, unlike an
+// SMS service, and it needs nothing new on the phone but a second macro that
+// asks here every 30 seconds and texts the host's own number, which the
+// macro holds itself: TiMag has no phone number for the host, and the answer
+// never needs one.
+//
+// Same key and the same rules as /next. It hands out guests' names and dates
+// only, never a phone number or the door code.
+//
+// No sending-hours limit, unlike guests' reminders: this text goes to the host,
+// who asked to know, and a request for tonight sent at 11 PM is exactly the
+// one that cannot wait for morning. MacroDroid can hold quiet hours itself.
+
+// Requests older than this are not texted. A macro switched on for the first
+// time, or after a week off, would otherwise text the whole backlog.
+export const REQUEST_ALERT_WINDOW_MS = 2 * 60 * 60 * 1000;
+// TiBook writes one request per stay in a guest's cart, all at once. Waiting
+// a few seconds lets them all land so the host gets one text listing them,
+// not the first stay alone and the rest in a later text.
+export const REQUEST_ALERT_SETTLE_MS = 5 * 1000;
+// Stays sent together by one guest: the cart's requests arrive within a second.
+const SAME_SEND_MS = 2 * 60 * 1000;
+
+phoneRouter.post("/request-alert", async (req: Request, res: any) => {
+  const ip = req.ip ?? "";
+  if (tooManyMisses(ip)) return res.status(429).json({ error: "Too many wrong keys. Try again later." });
+  const key = bearer(req);
+  if (!looksLikePhoneKey(key)) {
+    recordMiss(ip);
+    return res.status(401).json({ error: "Wrong key" });
+  }
+  try {
+    const host: any = await Host.findOne({ reminderPhoneKeyHash: hashPhoneKey(key) }).select("_id").lean();
+    if (!host) {
+      recordMiss(ip);
+      return res.status(401).json({ error: "Wrong key" });
+    }
+
+    const now = clockNow().getTime();
+    const waiting: any[] = await BookingRequest.find({
+      host: host._id,
+      status: "pending",
+      hostTextedAt: null,
+      createdAt: { $gte: new Date(now - REQUEST_ALERT_WINDOW_MS), $lte: new Date(now - REQUEST_ALERT_SETTLE_MS) },
+    })
+      .sort({ createdAt: 1 })
+      .lean();
+    if (waiting.length === 0) return res.status(200).json({ due: false, reason: "No new booking requests." });
+
+    const first = waiting[0];
+    const batch = waiting.filter(
+      (r) => r.guestPhone === first.guestPhone && new Date(r.createdAt).getTime() - new Date(first.createdAt).getTime() <= SAME_SEND_MS,
+    );
+
+    // Claimed as handed out, as /next does: only rows still unclaimed are
+    // taken, so a second phone asking at the same moment gets nothing here
+    // and its next ask moves on.
+    const claimed = await BookingRequest.updateMany(
+      { _id: { $in: batch.map((r) => r._id) }, hostTextedAt: null },
+      { $set: { hostTextedAt: new Date(now) } },
+    );
+    if (claimed.modifiedCount === 0) return res.status(200).json({ due: false, reason: "No new booking requests." });
+
+    const rooms: any[] = await Room.find({ _id: { $in: batch.map((r) => r.room) } }).select("name").lean();
+    const alert = bookingRequestAlert(
+      batch.map((r) => ({ ...r, room: String(r.room) })),
+      new Map(rooms.map((r) => [String(r._id), r.name])),
+    );
+    return res.status(200).json({ due: true, message: alert.text, left: waiting.length - batch.length });
   } catch (error: any) {
     return res.status(500).json({ error: error.message });
   }

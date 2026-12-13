@@ -64,6 +64,7 @@ import { missingPayoutStays } from "../../../util/missingPayout";
 import IcsModal from "./IcsModal";
 import { FaChevronLeft, FaChevronRight } from "react-icons/fa";
 import { DANGER_BUTTON } from "../../shared/dangerButton";
+import { startLivePoll } from "../../../util/livePoll";
 
 // Contact-info bottom-sheet heights (px).
 const CONTACT_HANDLE_H = 30; // minimized: just the grip
@@ -926,6 +927,9 @@ const MainView = ({
 
   // ── Booking request count + alert sound ────────────────────────────────
   const prevPendingCountRef = useRef<number | null>(null);
+  // When the other badges were last asked to refresh. Set to the first poll's
+  // time, since each badge already loads itself on mount.
+  const lastBadgeBumpRef = useRef(0);
   const playAlert = () => {
     try {
       const ctx = new AudioContext();
@@ -964,14 +968,28 @@ const MainView = ({
         .then((rows) => setStayChangePendingCount(rows.filter((r) => r.status === "pending").length))
         .catch(() => setStayChangePendingCount(0));
     };
-    fetchCount();
-    // The same tick drives every other badge, so one timer keeps them all
-    // honest rather than each growing its own poll.
-    const interval = setInterval(() => {
+    // Requests are asked for every 10 s while TiMag is on screen, at once when
+    // it comes back to the front, and every 30 s in a background tab (so the
+    // alert still sounds at a desk). This used to be a flat 30 s timer with no
+    // check on return: a phone freezes timers off screen, so the host opened
+    // TiMag and saw the old count for up to half a minute (host, 2026-12-13).
+    // See util/livePoll.
+    //
+    // The same loop drives every other badge, so one timer keeps them all
+    // honest rather than each growing its own poll — but the rest only move
+    // every ~30 s as before. Ten-second polling of expenses, wish lists and
+    // the inbox would triple the load to tell the host nothing new; requests
+    // are the one where a guest is waiting for an answer.
+    if (lastBadgeBumpRef.current === 0) lastBadgeBumpRef.current = Date.now();
+    const stop = startLivePoll(() => {
       fetchCount();
-      setBadgeTick((t) => t + 1);
-    }, 30_000);
-    return () => clearInterval(interval);
+      const now = Date.now();
+      if (now - lastBadgeBumpRef.current >= 25_000) {
+        lastBadgeBumpRef.current = now;
+        setBadgeTick((t) => t + 1);
+      }
+    }, { visibleMs: 10_000, hiddenMs: 30_000 });
+    return stop;
   }, [hostId, token, isRequestManagerOpen, acceptCompletedTick, setBookingRequestPendingCount, setStayChangePendingCount]);
 
   // How many house expenses are logged for the month in view — a COUNT of
