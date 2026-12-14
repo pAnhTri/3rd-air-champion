@@ -40,7 +40,7 @@ const PhoneAlertsButton = ({ token }: { token: string }) => {
       try {
         const key = await fetchPushKey(token);
         if (!key.on) return live && setState("not-set-up");
-        const on = await alertsOnHere();
+        const on = await alertsOnHere(token, deviceLabel());
         if (live) setState(on ? "on" : "off");
       } catch {
         if (live) setState("off");
@@ -58,7 +58,13 @@ const PhoneAlertsButton = ({ token }: { token: string }) => {
         setState("on");
         // The proof it works, now, rather than at the next guest.
         const { sent } = await sendTestAlert(token).catch(() => ({ sent: 0 }));
-        setNote(sent > 0 ? "A test alert is on its way." : "");
+        // Said either way: a blank line left the host unable to tell a test
+        // on its way from one that never went.
+        setNote(
+          sent > 0
+            ? "A test alert is on its way."
+            : "Alerts are on, but the test could not be sent. Try turning them off and on again.",
+        );
       } else if (result === "blocked") {
         setState("blocked");
       } else if (result === "not-set-up") {
