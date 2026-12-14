@@ -37,6 +37,7 @@ import {
   updateStaff,
 } from "../../../util/staffOperations";
 import { DANGER_BUTTON } from "../../shared/dangerButton";
+import PhoneAlertsButton from "../PhoneAlertsButton";
 
 interface StaffingModalProps {
   hostId: string;
@@ -48,6 +49,9 @@ interface StaffingModalProps {
   // in view, and Hours and Payroll are already on them, so whichever tab the
   // host turns to next is about the person they searched for.
   focusId?: string;
+  // "hours" when opened from a cleaner-hours alert: the claim is the reason
+  // the app was opened, so it is shown first.
+  initialTab?: "team" | "hours" | "payroll";
 }
 
 const money = (n: number) =>
@@ -89,14 +93,18 @@ const Stars = ({ value }: { value: number }) => (
  * shape of record, a different question, so a shared screen would have had to
  * hide half its fields for whichever kind you were looking at.
  */
-const StaffingModal = ({ hostId, token, onClose, senderName, focusId }: StaffingModalProps) => {
+const StaffingModal = ({ hostId, token, onClose, senderName, focusId, initialTab }: StaffingModalProps) => {
   const [staff, setStaff] = useState<StaffType[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(focusId ?? null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const [tab, setTab] = useState<"team" | "hours" | "payroll">("team");
+  const [tab, setTab] = useState<"team" | "hours" | "payroll">(initialTab ?? "team");
+  // An alert tapped while Staffing is already open still lands on Hours.
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
   // Which person's face grid is open. One at a time: eighteen options is the
   // largest thing on the card, and the card is mostly opened to fix a rate.
   const [avatarFor, setAvatarFor] = useState<string | null>(null);
@@ -1083,6 +1091,11 @@ const StaffingModal = ({ hostId, token, onClose, senderName, focusId }: Staffing
           </div>
         ) : tab === "hours" ? (
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+            {/* The same per-phone switch as on Requests: whoever reviews hours
+                here (Cindy) turns on "Cleaner hours" without going there. */}
+            <div className="mb-2 flex">
+              <PhoneAlertsButton token={token} />
+            </div>
             {/* The gate between what someone typed and what the business owes.
                 Nothing counts toward pay until it is approved here. */}
             {workEntries.length === 0 ? (

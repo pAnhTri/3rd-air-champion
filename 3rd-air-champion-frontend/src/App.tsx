@@ -36,7 +36,11 @@ function App() {
   const [isChargesOpen, setIsChargesOpen] = useState(false);
   const [isAirbnbCheckOpen, setIsAirbnbCheckOpen] = useState(false);
   const [isRatesOpen, setIsRatesOpen] = useState(false);
-  const [isStaffingOpen, setIsStaffingOpen] = useState(false);
+  // A cleaner-hours alert opens Staffing on its Hours tab (push-sw.js opens
+  // "/?open=hours"), where the claim is approved.
+  const openedOn = new URLSearchParams(window.location.search).get("open");
+  const [isStaffingOpen, setIsStaffingOpen] = useState(() => openedOn === "hours");
+  const [staffingOnHours, setStaffingOnHours] = useState(() => openedOn === "hours");
   // Urgent Action — paste a guest's last-minute text, get a reading of it.
   const [isUrgentActionOpen, setIsUrgentActionOpen] = useState(false);
   // Ask TiMag — a conversation with the books. Read-only; see aiRoute.
@@ -118,7 +122,12 @@ function App() {
     // window and asks for Requests instead of loading a second copy.
     if (!("serviceWorker" in navigator)) return;
     const onMessage = (e: MessageEvent) => {
-      if (e.data?.type === "timag-open" && e.data.open === "requests") setIsRequestManagerOpen(true);
+      if (e.data?.type !== "timag-open") return;
+      if (e.data.open === "requests") setIsRequestManagerOpen(true);
+      if (e.data.open === "hours") {
+        setStaffingOnHours(true);
+        setIsStaffingOpen(true);
+      }
     };
     navigator.serviceWorker.addEventListener("message", onMessage);
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
@@ -280,6 +289,8 @@ function App() {
                 setIsRatesOpen,
                 isStaffingOpen,
                 setIsStaffingOpen,
+                staffingOnHours,
+                setStaffingOnHours,
                 isUrgentActionOpen,
                 setIsUrgentActionOpen,
                 isAskTiMagOpen,

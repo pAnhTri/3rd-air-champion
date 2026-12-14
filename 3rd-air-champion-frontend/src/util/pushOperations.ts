@@ -88,9 +88,38 @@ const registration = () => navigator.serviceWorker.ready;
 export const serverSaidOn = (data: unknown): boolean =>
   typeof data === "object" && data !== null && (data as { on?: unknown }).on === true;
 
-const saveOnServer = async (token: string, subscription: PushSubscription, who: string) => {
+// What a phone can choose to hear (backend util/pushAlert PUSH_TOPICS), in
+// the order the ticks show them. Each phone picks for itself (host,
+// 2026-12-14): Cindy wants the cleaners' hours, Anh-Tuan the requests.
+export type AlertTopic = "requests" | "hours";
+export const ALERT_TOPICS: { topic: AlertTopic; label: string }[] = [
+  { topic: "requests", label: "Booking requests" },
+  { topic: "hours", label: "Cleaner hours" },
+];
+
+/** The topics in the server's answer; anything else is none. */
+export const topicsFrom = (data: unknown): AlertTopic[] => {
+  const t = (data as { topics?: unknown })?.topics;
+  return Array.isArray(t) ? ALERT_TOPICS.map((a) => a.topic).filter((x) => t.includes(x)) : [];
+};
+
+/** One topic switched on or off, keeping the ticks in their usual order. */
+export const toggleTopic = (topics: AlertTopic[], topic: AlertTopic): AlertTopic[] =>
+  ALERT_TOPICS.map((a) => a.topic).filter((x) => (x === topic ? !topics.includes(x) : topics.includes(x)));
+
+const saveOnServer = async (token: string, subscription: PushSubscription, who: string): Promise<AlertTopic[]> => {
   const res = await axios.post(`${BACKEND_ENDPOINT}/push/subscribe`, { subscription: subscription.toJSON(), who }, auth(token));
   if (!serverSaidOn(res.data)) throw new Error("The server did not save this phone.");
+  return topicsFrom(res.data);
+};
+
+/** Saves what THIS phone hears; returns what the server now has. */
+export const setAlertTopics = async (token: string, topics: AlertTopic[]): Promise<AlertTopic[]> => {
+  const sub = await (await registration()).pushManager.getSubscription();
+  if (!sub) throw new Error("This phone is not signed up for alerts.");
+  const res = await axios.post(`${BACKEND_ENDPOINT}/push/topics`, { endpoint: sub.endpoint, topics }, auth(token));
+  if (!serverSaidOn(res.data)) throw new Error("The server did not save that.");
+  return topicsFrom(res.data);
 };
 
 /**
@@ -101,17 +130,17 @@ const saveOnServer = async (token: string, subscription: PushSubscription, who: 
  * the browser holds is saved again on every visit (an upsert on its endpoint,
  * harmless when it is already there), and only the server's yes counts as on.
  */
-export const alertsOnHere = async (token: string, who: string): Promise<boolean> => {
-  if (browserAlertSupport() !== "ok") return false;
-  if (Notification.permission !== "granted") return false;
+// null = not on here; otherwise what this phone hears.
+export const alertsOnHere = async (token: string, who: string): Promise<AlertTopic[] | null> => {
+  if (browserAlertSupport() !== "ok") return null;
+  if (Notification.permission !== "granted") return null;
   const reg = await registration();
   const sub = await reg.pushManager.getSubscription();
-  if (!sub) return false;
+  if (!sub) return null;
   try {
-    await saveOnServer(token, sub, who);
-    return true;
+    return await saveOnServer(token, sub, who);
   } catch {
-    return false;
+    return null;
   }
 };
 
@@ -120,12 +149,15 @@ export const alertsOnHere = async (token: string, who: string): Promise<boolean>
  * and saves the subscription on the server. Must be called from a tap: browsers
  * ignore a permission prompt that no person asked for.
  */
-export const turnAlertsOn = async (token: string, who: string): Promise<"on" | "blocked" | "dismissed" | "not-set-up"> => {
+export const turnAlertsOn = async (
+  token: string,
+  who: string,
+): Promise<{ result: "on"; topics: AlertTopic[] } | { result: "blocked" | "dismissed" | "not-set-up" }> => {
   const key = await fetchPushKey(token);
-  if (!key.on || !key.publicKey) return "not-set-up";
+  if (!key.on || !key.publicKey) return { result: "not-set-up" };
   const permission = await Notification.requestPermission();
-  if (permission === "denied") return "blocked";
-  if (permission !== "granted") return "dismissed";
+  if (permission === "denied") return { result: "blocked" };
+  if (permission !== "granted") return { result: "dismissed" };
   const reg = await registration();
   const serverKey = urlBase64ToUint8Array(key.publicKey);
   let existing = await reg.pushManager.getSubscription();
@@ -141,8 +173,7 @@ export const turnAlertsOn = async (token: string, who: string): Promise<"on" | "
       userVisibleOnly: true,
       applicationServerKey: serverKey,
     }));
-  await saveOnServer(token, subscription, who);
-  return "on";
+  return { result: "on", topics: await saveOnServer(token, subscription, who) };
 };
 
 export const turnAlertsOff = async (token: string): Promise<void> => {
