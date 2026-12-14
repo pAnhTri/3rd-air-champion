@@ -21,6 +21,7 @@ import {
   getCleaningEntriesFor,
 } from "../shared/generated/util/cleaningTasks";
 import { lateCheckoutTime } from "../shared/generated/util/lateCheckout";
+import { alertHoursReported } from "../util/pushAlert";
 
 // TiWork — the staff-facing app. Mounted PUBLIC, before the JWT middleware:
 // staff have no TiMag login, the same way guests have none for TiBook.
@@ -184,6 +185,17 @@ router.post("/entry", async (req: Request, res: any) => {
       hours,
       report: report ?? "",
     });
+    // Cleaners only: a cleaner's hours are what Cindy watches (2026-12-14).
+    // An intern's are the host's to review in their own time.
+    if (who.kind === "cleaner") {
+      alertHoursReported({
+        host: String(who.doc.host),
+        entryId: String(entry._id),
+        name: who.doc.name,
+        hours: Number(hours),
+        date,
+      });
+    }
     res.status(200).json(serializeEntry(entry));
   } catch (error: any) {
     res.status(400).json({ error: error.message });

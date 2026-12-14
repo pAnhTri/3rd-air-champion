@@ -185,6 +185,8 @@ const MainView = ({
     isAskTiMagOpen: boolean;
     setIsAskTiMagOpen: React.Dispatch<React.SetStateAction<boolean>>;
     setIsStaffingOpen: React.Dispatch<React.SetStateAction<boolean>>;
+    staffingOnHours: boolean;
+    setStaffingOnHours: React.Dispatch<React.SetStateAction<boolean>>;
     rowsPerPage: number;
     rowHeight: number;
     setRowHeight: (n: number) => void;
@@ -209,6 +211,8 @@ const MainView = ({
     isRatesOpen,
     setIsRatesOpen,
     isStaffingOpen,
+    staffingOnHours,
+    setStaffingOnHours,
     isUrgentActionOpen,
     setIsUrgentActionOpen,
     isAskTiMagOpen,
@@ -2317,9 +2321,11 @@ const MainView = ({
           token={token as string}
           senderName={senderName}
           focusId={staffingFocus}
+          initialTab={staffingOnHours ? "hours" : undefined}
           onClose={() => {
             setIsStaffingOpen(false);
             setStaffingFocus(undefined);
+            setStaffingOnHours(false);
           }}
         />
       )}

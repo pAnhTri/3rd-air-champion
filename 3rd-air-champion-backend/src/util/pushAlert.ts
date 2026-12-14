@@ -24,6 +24,19 @@ export const vapidPublicKey = () => process.env.VAPID_PUBLIC_KEY ?? "";
 export const pushConfigured = () =>
   !!(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY && process.env.VAPID_SUBJECT);
 
+// What a phone can choose to be told about. "requests": a guest's booking
+// request. "hours": a cleaner reporting their hours in TiWork.
+export const PUSH_TOPICS = ["requests", "hours"] as const;
+export type PushTopic = (typeof PUSH_TOPICS)[number];
+
+/** The topics a stored row hears; a row from before topics hears requests. */
+export const topicsOf = (row: { topics?: string[] | null }): PushTopic[] =>
+  Array.isArray(row.topics) ? (row.topics.filter((t) => (PUSH_TOPICS as readonly string[]).includes(t)) as PushTopic[]) : ["requests"];
+
+/** The topics a client sent, kept to the known ones; null when it is not a list. */
+export const cleanTopics = (v: unknown): PushTopic[] | null =>
+  Array.isArray(v) ? PUSH_TOPICS.filter((t) => v.includes(t)) : null;
+
 export interface PushTarget {
   endpoint: string;
   keys: { p256dh: string; auth: string };
@@ -67,9 +80,12 @@ const enabled = () => forceEnabled || pushConfigured();
  * VAPID key (keys regenerated on the server), and no retry will ever get
  * through. TiMag re-subscribes with the new key (util/pushOperations).
  */
-export const pushToHost = async (hostId: string, payload: object) => {
+export const pushToHost = async (hostId: string, payload: object, topic: PushTopic | "any" = "requests") => {
   if (!enabled()) return { sent: 0, removed: 0 };
-  const subs: any[] = await PushSubscription.find({ host: hostId }).lean();
+  const all: any[] = await PushSubscription.find({ host: hostId }).lean();
+  // "any" is the test alert: it proves this phone is reachable whatever it
+  // chose to hear.
+  const subs = topic === "any" ? all : all.filter((s) => topicsOf(s).includes(topic));
   let sent = 0;
   let removed = 0;
   await Promise.all(
@@ -144,4 +160,26 @@ export const flushBookingRequestAlerts = async () => {
   const keys = [...held.keys()];
   keys.forEach((k) => clearTimeout(held.get(k)!.timer));
   await Promise.all(keys.map(flush));
+};
+
+// ── a cleaner's hours ───────────────────────────────────────────────────────
+//
+// When a cleaner reports their hours in TiWork (route/workRoute POST /entry),
+// the phones that chose "hours" are told, so the claim is looked at the same
+// day rather than whenever someone next opens Staffing. A tap opens Staffing
+// on its Hours tab, where it is approved. Never throws, never delays the
+// cleaner: the hours are saved whatever happens to the alert.
+export const hoursAlertText = (e: { name: string; hours: number; date: string }) => ({
+  title: `${e.name} reported ${e.hours} ${e.hours === 1 ? "hour" : "hours"}`,
+  body: `For ${e.date}. Open Staffing to approve it.`,
+});
+
+// Returns the send so tests can wait on it; the route does not.
+export const alertHoursReported = async (e: { host: string; entryId: string; name: string; hours: number; date: string }) => {
+  if (!enabled()) return;
+  await pushToHost(
+    e.host,
+    { ...hoursAlertText(e), tag: `hours-${e.entryId}`, url: "/?open=hours" },
+    "hours",
+  ).catch(() => undefined);
 };

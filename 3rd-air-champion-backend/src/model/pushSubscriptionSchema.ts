@@ -21,6 +21,12 @@ const pushSubscriptionSchema = new mongoose.Schema(
       auth: { type: String, required: true },
     },
     who: { type: String, default: "" },
+    // What this phone wants to hear (util/pushAlert PUSH_TOPICS). Chosen per
+    // PHONE, not per account: Cindy looks after the cleaners and wants their
+    // hours, Anh-Tuan wants the booking requests (2026-12-14), and either may
+    // want both. A row saved before topics existed has none and is read as
+    // booking requests only, which is all it ever heard.
+    topics: { type: [String], default: undefined },
   },
   { timestamps: true },
 );

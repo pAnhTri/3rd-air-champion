@@ -30,6 +30,8 @@ interface AddPaneContextType {
   setIsRatesOpen: React.Dispatch<React.SetStateAction<boolean>>;
   isStaffingOpen: boolean;
   setIsStaffingOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  staffingOnHours: boolean;
+  setStaffingOnHours: React.Dispatch<React.SetStateAction<boolean>>;
   isUrgentActionOpen: boolean;
   setIsUrgentActionOpen: React.Dispatch<React.SetStateAction<boolean>>;
   isAskTiMagOpen: boolean;

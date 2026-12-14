@@ -7,7 +7,7 @@ import PushSubscription from "../../model/pushSubscriptionSchema";
 import { createMockHost } from "../../model/test/util/mockHost";
 import { createBookingRequest } from "../../util/createBookingRequest";
 import { bookingRequestAlert } from "../../util/bookingRequestAlert";
-import { flushBookingRequestAlerts, setPushSender, PushTarget } from "../../util/pushAlert";
+import { alertHoursReported, flushBookingRequestAlerts, setPushSender, PushTarget } from "../../util/pushAlert";
 
 // The host being told a guest has sent a booking request, while TiMag is
 // closed: a phone notification (web push) and a text from the host's own
@@ -315,5 +315,73 @@ describe("phone notifications", () => {
     delete process.env.VAPID_PUBLIC_KEY;
     user = { hostId: host, role: "host" };
     expect((await request(app).get("/push/key")).body).toEqual({ on: false });
+  });
+
+  // Each phone picks what it hears (host, 2026-12-14): Cindy watches the
+  // cleaners' hours, Anh-Tuan the booking requests.
+  describe("what each phone hears", () => {
+    const hoursFrom = (host: string) =>
+      alertHoursReported({ host, entryId: "e1", name: "Linh", hours: 2.5, date: "2026-12-14" });
+    const setTopics = (host: string, endpoint: string, topics: string[]) => {
+      user = { hostId: host, role: "host" };
+      return request(app).post("/push/topics").send({ endpoint, topics });
+    };
+
+    it("a new phone hears both, and a cleaner's hours open Staffing", async () => {
+      const { host } = await house();
+      expect((await subscribe(host)).body).toEqual({ on: true, topics: ["requests", "hours"] });
+      await hoursFrom(host);
+      expect(sent).toHaveLength(1);
+      expect(sent[0].payload).toMatchObject({
+        title: "Linh reported 2.5 hours",
+        body: "For 2026-12-14. Open Staffing to approve it.",
+        url: "/?open=hours",
+      });
+    });
+
+    it("a phone that unticks hours still gets requests, and the other way round", async () => {
+      const { host, king } = await house();
+      const cindy = "https://fcm.googleapis.com/fcm/send/cindy";
+      const anh = "https://fcm.googleapis.com/fcm/send/anh";
+      await subscribe(host, cindy);
+      await subscribe(host, anh);
+      expect((await setTopics(host, cindy, ["hours"])).body).toEqual({ on: true, topics: ["hours"] });
+      await setTopics(host, anh, ["requests"]);
+      await hoursFrom(host);
+      expect(sent.map((x) => x.target.endpoint)).toEqual([cindy]);
+      sent.length = 0;
+      await guestAsks(host, king, "2026-12-20");
+      await flushBookingRequestAlerts();
+      expect(sent.map((x) => x.target.endpoint)).toEqual([anh]);
+    });
+
+    // The host's phone signed up before there were topics, and TiMag saves it
+    // again on every visit without saying what it hears.
+    it("a phone from before topics keeps hearing requests only, visit after visit", async () => {
+      const { host } = await house();
+      const endpoint = "https://fcm.googleapis.com/fcm/send/old";
+      await PushSubscription.collection.insertOne({ host: new (require("mongoose").Types.ObjectId)(host), endpoint, keys: { p256dh: "p", auth: "a" }, who: "" });
+      expect((await subscribe(host, endpoint)).body).toEqual({ on: true, topics: ["requests"] });
+      await hoursFrom(host);
+      expect(sent).toHaveLength(0);
+    });
+
+    it("the test alert reaches a phone whatever it hears", async () => {
+      const { host } = await house();
+      const endpoint = "https://fcm.googleapis.com/fcm/send/none";
+      await subscribe(host, endpoint);
+      await setTopics(host, endpoint, []);
+      user = { hostId: host, role: "host" };
+      expect((await request(app).post("/push/test")).body).toMatchObject({ sent: 1 });
+    });
+
+    it("cannot change what another house's phone hears", async () => {
+      const a = await house();
+      const b = await house();
+      const endpoint = "https://fcm.googleapis.com/fcm/send/a2";
+      await subscribe(a.host, endpoint);
+      expect((await setTopics(b.host, endpoint, [])).status).toBe(400);
+      expect((await PushSubscription.findOne({ endpoint }).lean() as any).topics).toEqual(["requests", "hours"]);
+    });
   });
 });

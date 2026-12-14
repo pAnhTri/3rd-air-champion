@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertSupport, sameServerKey, serverSaidOn, urlBase64ToUint8Array } from "./pushOperations";
+import { alertSupport, sameServerKey, serverSaidOn, toggleTopic, topicsFrom, urlBase64ToUint8Array } from "./pushOperations";
 
 const android = {
   hasServiceWorker: true,
@@ -79,5 +79,18 @@ describe("serverSaidOn", () => {
     expect(serverSaidOn({ on: false })).toBe(false);
     expect(serverSaidOn({})).toBe(false);
     expect(serverSaidOn(null)).toBe(false);
+  });
+});
+
+describe("what this phone hears", () => {
+  it("reads only the known topics from the server's answer", () => {
+    expect(topicsFrom({ on: true, topics: ["hours", "requests", "spam"] })).toEqual(["requests", "hours"]);
+    expect(topicsFrom("<!doctype html>")).toEqual([]);
+  });
+
+  it("flips one tick and leaves the other", () => {
+    expect(toggleTopic(["requests", "hours"], "requests")).toEqual(["hours"]);
+    expect(toggleTopic(["hours"], "requests")).toEqual(["requests", "hours"]);
+    expect(toggleTopic([], "hours")).toEqual(["hours"]);
   });
 });

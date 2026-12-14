@@ -1,7 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FaBell, FaRegBell } from "react-icons/fa";
 import {
+  ALERT_TOPICS,
+  AlertTopic,
   alertsOnHere,
+  setAlertTopics,
+  toggleTopic,
   browserAlertSupport,
   fetchPushKey,
   sendTestAlert,
@@ -31,6 +35,9 @@ const PhoneAlertsButton = ({ token }: { token: string }) => {
   const [state, setState] = useState<State>("loading");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [topics, setTopics] = useState<AlertTopic[]>([]);
+  // Every write here goes through this, so a double tap cannot send two.
+  const writing = useRef(false);
 
   useEffect(() => {
     let live = true;
@@ -40,8 +47,10 @@ const PhoneAlertsButton = ({ token }: { token: string }) => {
       try {
         const key = await fetchPushKey(token);
         if (!key.on) return live && setState("not-set-up");
-        const on = await alertsOnHere(token, deviceLabel());
-        if (live) setState(on ? "on" : "off");
+        const heard = await alertsOnHere(token, deviceLabel());
+        if (!live) return;
+        setState(heard ? "on" : "off");
+        setTopics(heard ?? []);
       } catch {
         if (live) setState("off");
       }
@@ -50,12 +59,16 @@ const PhoneAlertsButton = ({ token }: { token: string }) => {
   }, [token]);
 
   const turnOn = async () => {
+    if (writing.current) return;
+    writing.current = true;
     setBusy(true);
     setNote("");
     try {
-      const result = await turnAlertsOn(token, deviceLabel());
-      if (result === "on") {
+      const turned = await turnAlertsOn(token, deviceLabel());
+      const result = turned.result;
+      if (turned.result === "on") {
         setState("on");
+        setTopics(turned.topics);
         // The proof it works, now, rather than at the next guest.
         const { sent } = await sendTestAlert(token).catch(() => ({ sent: 0 }));
         // Said either way: a blank line left the host unable to tell a test
@@ -76,10 +89,13 @@ const PhoneAlertsButton = ({ token }: { token: string }) => {
       setNote("That did not work. Try again in a moment.");
     } finally {
       setBusy(false);
+      writing.current = false;
     }
   };
 
   const turnOff = async () => {
+    if (writing.current) return;
+    writing.current = true;
     setBusy(true);
     setNote("");
     try {
@@ -89,6 +105,22 @@ const PhoneAlertsButton = ({ token }: { token: string }) => {
       setNote("That did not work. Try again in a moment.");
     } finally {
       setBusy(false);
+      writing.current = false;
+    }
+  };
+
+  const flip = async (topic: AlertTopic) => {
+    if (writing.current) return;
+    writing.current = true;
+    setBusy(true);
+    setNote("");
+    try {
+      setTopics(await setAlertTopics(token, toggleTopic(topics, topic)));
+    } catch {
+      setNote("That did not save. Try again in a moment.");
+    } finally {
+      setBusy(false);
+      writing.current = false;
     }
   };
 
@@ -118,6 +150,23 @@ const PhoneAlertsButton = ({ token }: { token: string }) => {
           {state === "on" ? <FaBell /> : <FaRegBell />}
           {state === "on" ? "Alerts on" : "Alert me"}
         </button>
+      )}
+      {state === "on" && (
+        // What this phone hears. Per phone: Cindy can hear only the cleaners'
+        // hours while the host's phone hears only requests.
+        <div className="mt-1 flex gap-3 text-[11px] text-gray-600">
+          {ALERT_TOPICS.map((a) => (
+            <label key={a.topic} className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                disabled={busy}
+                checked={topics.includes(a.topic)}
+                onChange={() => flip(a.topic)}
+              />
+              {a.label}
+            </label>
+          ))}
+        </div>
       )}
       {hint && <p className="mt-1 max-w-[16rem] text-right text-[11px] leading-snug text-gray-500">{hint}</p>}
     </div>
