@@ -80,12 +80,39 @@ export const fetchPushKey = async (token: string): Promise<{ on: boolean; public
 
 const registration = () => navigator.serviceWorker.ready;
 
-/** Whether THIS browser is already subscribed. */
-export const alertsOnHere = async (): Promise<boolean> => {
+/**
+ * Whether the server's answer really is the server's. CloudFront answers an
+ * /api path it cannot serve with index.html and a 200, so "no error" is not
+ * proof of anything: only the JSON the route sends back is. Pure, for tests.
+ */
+export const serverSaidOn = (data: unknown): boolean =>
+  typeof data === "object" && data !== null && (data as { on?: unknown }).on === true;
+
+const saveOnServer = async (token: string, subscription: PushSubscription, who: string) => {
+  const res = await axios.post(`${BACKEND_ENDPOINT}/push/subscribe`, { subscription: subscription.toJSON(), who }, auth(token));
+  if (!serverSaidOn(res.data)) throw new Error("The server did not save this phone.");
+};
+
+/**
+ * Whether THIS browser gets alerts, checked with the server and not only the
+ * browser. The first version said "on" whenever the browser held a push
+ * subscription, and the host's phone showed "Alerts on" while the server had
+ * no record of it (2026-12-14): nothing could ever reach it. So a subscription
+ * the browser holds is saved again on every visit (an upsert on its endpoint,
+ * harmless when it is already there), and only the server's yes counts as on.
+ */
+export const alertsOnHere = async (token: string, who: string): Promise<boolean> => {
   if (browserAlertSupport() !== "ok") return false;
   if (Notification.permission !== "granted") return false;
   const reg = await registration();
-  return !!(await reg.pushManager.getSubscription());
+  const sub = await reg.pushManager.getSubscription();
+  if (!sub) return false;
+  try {
+    await saveOnServer(token, sub, who);
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 /**
@@ -114,7 +141,7 @@ export const turnAlertsOn = async (token: string, who: string): Promise<"on" | "
       userVisibleOnly: true,
       applicationServerKey: serverKey,
     }));
-  await axios.post(`${BACKEND_ENDPOINT}/push/subscribe`, { subscription: subscription.toJSON(), who }, auth(token));
+  await saveOnServer(token, subscription, who);
   return "on";
 };
 
@@ -129,5 +156,9 @@ export const turnAlertsOff = async (token: string): Promise<void> => {
   await sub.unsubscribe();
 };
 
-export const sendTestAlert = async (token: string): Promise<{ sent: number }> =>
-  (await axios.post(`${BACKEND_ENDPOINT}/push/test`, {}, auth(token))).data;
+// `sent` is how many browsers the push service accepted the test for; anything
+// that is not a number (CloudFront's index.html) counts as none.
+export const sendTestAlert = async (token: string): Promise<{ sent: number }> => {
+  const data = (await axios.post(`${BACKEND_ENDPOINT}/push/test`, {}, auth(token))).data;
+  return { sent: typeof data?.sent === "number" ? data.sent : 0 };
+};

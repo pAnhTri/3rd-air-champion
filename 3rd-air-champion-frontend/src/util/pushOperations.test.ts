@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertSupport, sameServerKey, urlBase64ToUint8Array } from "./pushOperations";
+import { alertSupport, sameServerKey, serverSaidOn, urlBase64ToUint8Array } from "./pushOperations";
 
 const android = {
   hasServiceWorker: true,
@@ -67,5 +67,17 @@ describe("sameServerKey", () => {
     expect(sameServerKey(new Uint8Array([4, 9, 2, 3]).buffer, key)).toBe(false);
     expect(sameServerKey(new Uint8Array([4, 1, 2]).buffer, key)).toBe(false);
     expect(sameServerKey(null, key)).toBe(false);
+  });
+});
+
+describe("serverSaidOn", () => {
+  // The host's phone showed "Alerts on" with nothing saved on the server. Only
+  // the route's own JSON counts; CloudFront's index.html with a 200 does not.
+  it("believes only the route's own answer", () => {
+    expect(serverSaidOn({ on: true })).toBe(true);
+    expect(serverSaidOn("<!doctype html><html>...</html>")).toBe(false);
+    expect(serverSaidOn({ on: false })).toBe(false);
+    expect(serverSaidOn({})).toBe(false);
+    expect(serverSaidOn(null)).toBe(false);
   });
 });
