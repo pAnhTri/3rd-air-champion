@@ -37,7 +37,6 @@ import {
   updateStaff,
 } from "../../../util/staffOperations";
 import { DANGER_BUTTON } from "../../shared/dangerButton";
-import PhoneAlertsButton from "../PhoneAlertsButton";
 
 interface StaffingModalProps {
   hostId: string;
@@ -1091,11 +1090,6 @@ const StaffingModal = ({ hostId, token, onClose, senderName, focusId, initialTab
           </div>
         ) : tab === "hours" ? (
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-            {/* The same per-phone switch as on Requests: whoever reviews hours
-                here (Cindy) turns on "Cleaner hours" without going there. */}
-            <div className="mb-2 flex">
-              <PhoneAlertsButton token={token} />
-            </div>
             {/* The gate between what someone typed and what the business owes.
                 Nothing counts toward pay until it is approved here. */}
             {workEntries.length === 0 ? (
