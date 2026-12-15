@@ -20,6 +20,7 @@ import ReminderTemplateModal from "../NavBar/DropDown/ReminderTemplateModal";
 import BookingTemplateModal from "../NavBar/DropDown/BookingTemplateModal";
 import TiBookVisitorsModal from "../TiBookVisitorsModal";
 import TTQuestionsModal from "../TTQuestionsModal";
+import PhoneAlertsWindow from "../PhoneAlertsWindow";
 import GuestReviewsModal from "../GuestReviewsModal";
 import GuestView from "./GuestView/GuestView";
 import BookButton from "../BookButton";
@@ -831,7 +832,7 @@ const MainView = ({
   // the nav bar. Each is a
   // self-contained modal, so TT mounts its own copy rather than reaching into
   // those components for their switches.
-  const [ttModal, setTtModal] = useState<"reminderTemplate" | "bookingTemplate" | "visitors" | "ttQuestions" | "reviews" | null>(null);
+  const [ttModal, setTtModal] = useState<"reminderTemplate" | "bookingTemplate" | "visitors" | "ttQuestions" | "reviews" | "alerts" | null>(null);
   // Guest reviews opened from Ask TT at a place: "reviews:<review id>" opens
   // that review in its edit pop-up, "reviews:house" the House tab with Draft
   // and Publish, "reviews:room:<id>" a room (host, 2026-10-10: "tap there and
@@ -902,6 +903,7 @@ const MainView = ({
       visitors: () => setTtModal("visitors"),
       ttQuestions: () => setTtModal("ttQuestions"),
       reviews: () => setTtModal("reviews"),
+      alerts: () => setTtModal("alerts"),
     };
     open[key]?.();
   };
@@ -2293,6 +2295,7 @@ const MainView = ({
       {ttModal === "bookingTemplate" && <BookingTemplateModal onClose={() => setTtModal(null)} />}
       {ttModal === "visitors" && <TiBookVisitorsModal onClose={() => setTtModal(null)} />}
       {ttModal === "ttQuestions" && <TTQuestionsModal onClose={() => setTtModal(null)} />}
+      {ttModal === "alerts" && <PhoneAlertsWindow onClose={() => setTtModal(null)} />}
       {ttModal === "reviews" && (
         <GuestReviewsModal
           openAt={reviewsAt}
