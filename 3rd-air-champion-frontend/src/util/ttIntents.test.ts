@@ -242,6 +242,13 @@ describe("add guest", () => {
   it("puts Manage guest first for a bare 'Guest'", () => {
     expect(screensMatching("Guest")[0].key).toBe("guests");
   });
+
+  // Host, 2026-12-14: "Ask TT should reach Alert when I type Alert".
+  it("opens Alerts for alert, alerts and notifications", () => {
+    expect(screensMatching("Alert")[0]?.key).toBe("alerts");
+    expect(screensMatching("alerts")[0]?.key).toBe("alerts");
+    expect(screensMatching("notifications")[0]?.key).toBe("alerts");
+  });
 });
 
 describe("adding a review", () => {

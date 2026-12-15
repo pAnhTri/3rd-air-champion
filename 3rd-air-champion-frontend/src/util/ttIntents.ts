@@ -45,6 +45,9 @@ export const TT_SCREENS: TTScreen[] = [
   { key: "todo", label: "To Do", hint: "Today's reminders and tasks", words: ["todo", "tasks", "reminders", "to-do"] },
   { key: "clean", label: "Clean", hint: "Cleaning rota, hours and pay", words: ["cleaning", "cleaners", "rota", "cleaner pay"] },
   { key: "urgent", label: "Urgent Action", hint: "What needs doing now", words: ["urgent", "action"] },
+  // What this phone buzzes for (host, 2026-12-14: "Ask TT should reach Alert
+  // when I type Alert"). The same window as the menu's Tasks → Alerts.
+  { key: "alerts", label: "Alerts", hint: "What this phone buzzes for", words: ["notifications", "notify", "phone alerts", "push", "buzz"] },
   { key: "staffing", label: "Staffing", hint: "The team, their hours and payroll", words: ["staff", "team", "hours", "payroll", "paycheck"] },
   { key: "stats", label: "Stats", hint: "Occupancy, profit and open nights", words: ["statistics", "occupancy", "profit", "availability", "trend"] },
   { key: "visitors", label: "TiBook visitors", hint: "Who has looked at TiBook", words: ["visitors", "tibook visits", "traffic"] },
