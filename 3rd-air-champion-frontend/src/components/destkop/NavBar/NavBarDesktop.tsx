@@ -6,6 +6,7 @@ import ProfileDesktop from "./ProfileDesktop";
 import TiBookVisitorsModal from "../TiBookVisitorsModal";
 import TTQuestionsModal from "../TTQuestionsModal";
 import GuestReviewsModal from "../GuestReviewsModal";
+import PhoneAlertsWindow from "../PhoneAlertsWindow";
 import { GuestModeContext } from "../../../context";
 
 interface AirBnBInfo {
@@ -137,6 +138,7 @@ const NavBarDesktop = ({
   // Held here for the same reason: self-contained, the house from the token.
   const [isTTQuestionsOpen, setIsTTQuestionsOpen] = useState(false);
   const [isGuestReviewsOpen, setIsGuestReviewsOpen] = useState(false);
+  const [isAlertsOpen, setIsAlertsOpen] = useState(false);
 
   const closeAllPanels = () => {
     setIsTodoModalOpen(false);
@@ -360,6 +362,16 @@ const NavBarDesktop = ({
             closeAllPanels();
             setIsUrgentActionOpen(true);
           },
+        },
+        {
+          // Its own item, not a switch tucked into Requests: the host wanted
+          // it "not hidden somewhere in the requests" (2026-12-14). Cindy
+          // finds it here for the cleaners' hours, the host for requests.
+          label: "Alerts",
+          desc: "What this phone buzzes for: booking requests, cleaner hours.",
+          emoji: "🔔",
+          hover: "hover:border-green-300 hover:text-green-600",
+          run: () => setIsAlertsOpen(true),
         },
       ],
     },
@@ -625,6 +637,7 @@ const NavBarDesktop = ({
         )}
       {isTTQuestionsOpen && createPortal(<TTQuestionsModal onClose={() => setIsTTQuestionsOpen(false)} />, document.body)}
       {isGuestReviewsOpen && createPortal(<GuestReviewsModal onClose={() => setIsGuestReviewsOpen(false)} />, document.body)}
+      {isAlertsOpen && createPortal(<PhoneAlertsWindow onClose={() => setIsAlertsOpen(false)} />, document.body)}
     </div>
   );
 };
