@@ -22,12 +22,15 @@ export const SHEET_CLASS = "tt-sheet";
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-// yyyy-MM-dd read as that calendar day (parseISO), never through a timezone.
-const md = (key: string, year: number) => {
-  const d = parseISO(key);
-  return format(d, d.getFullYear() === year ? "MMM d" : "MMM d, yyyy");
-};
-const nightsWord = (n: number) => `${n} night${n === 1 ? "" : "s"}`;
+// The sheet speaks the reader's language. TiMag passes nothing and gets
+// English; TiBook passes its `t` and `fmtDate`, so a guest reading in Korean
+// gets their bill in Korean — the same sheet, not a plainer one ("the bill of
+// the guest in TiBook needs to match the same rendering as TiMag", host,
+// 2026-12-16). Every English string below is a TiBook dictionary key.
+export type Translate = (en: string, vars?: Record<string, string | number>) => string;
+export type FormatDate = (date: Date, pattern: string) => string;
+const fillEnglish: Translate = (en, vars) =>
+  vars ? en.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : en;
 
 const S = `.${SHEET_CLASS}`;
 export const SHEET_CSS = `
@@ -85,26 +88,36 @@ ${S} .ft q{display:block;margin-top:4px;font-style:italic;color:#064e3b;quotes:n
  */
 export const statementSheetHtml = (
   s: GuestStatement,
-  opts: { issued?: Date; everyStay?: boolean } = {},
+  opts: { issued?: Date; everyStay?: boolean; t?: Translate; fmt?: FormatDate } = {},
 ): string => {
   const y = s.year;
   const issued = opts.issued ?? new Date();
+  const t = opts.t ?? fillEnglish;
+  const fmt = opts.fmt ?? format;
+  const tx = (en: string, vars?: Record<string, string | number>) => esc(t(en, vars));
+  // yyyy-MM-dd read as that calendar day (parseISO), never through a timezone.
+  const md = (key: string) => {
+    const d = parseISO(key);
+    return fmt(d, d.getFullYear() === y ? "MMM d" : "MMM d, yyyy");
+  };
+  const nightsWord = (n: number) => t(n === 1 ? "{n} night" : "{n} nights", { n });
   // A server older than the monthly bill sends no months: the stays are then
   // the only breakdown there is, so they show.
   const months = s.months;
   const showDetail = !!opts.everyStay || !months;
   const stays = s.stays
     .map((st) => {
-      const nights = st.nights === st.stayNights ? nightsWord(st.nights) : `${st.nights} of ${st.stayNights} nights in ${y}`;
-      const held = st.status === "reserved" ? `<br><span class="tag held">Held · not paid yet</span>` : "";
+      const nights =
+        st.nights === st.stayNights ? nightsWord(st.nights) : t("{n} of {m} nights in {year}", { n: st.nights, m: st.stayNights, year: y });
+      const held = st.status === "reserved" ? `<br><span class="tag held">${tx("Held, not paid yet")}</span>` : "";
       const fees = st.fees
         .map(
           (f) =>
-            `<tr class="sub"><td></td><td colspan="2">${esc(f.label || (f.amount < 0 ? "Discount" : "Fee"))}</td><td class="n">${esc(dollars(f.amount))}</td></tr>`,
+            `<tr class="sub"><td></td><td colspan="2">${f.label ? esc(f.label) : tx(f.amount < 0 ? "Discount" : "Fee")}</td><td class="n">${esc(dollars(f.amount))}</td></tr>`,
         )
         .join("");
       return (
-        `<tr${fees ? ` class="has-sub"` : ""}><td>${esc(md(st.start, y))} – ${esc(md(st.checkout, y))}${held}</td>` +
+        `<tr${fees ? ` class="has-sub"` : ""}><td>${esc(md(st.start))} – ${esc(md(st.checkout))}${held}</td>` +
         `<td><span class="room">${esc(st.room)}</span></td><td class="n">${esc(nights)}</td>` +
         `<td class="n amt">${esc(dollars(st.nightsAmount))}</td></tr>${fees}`
       );
@@ -114,15 +127,15 @@ export const statementSheetHtml = (
   const charges = s.charges
     .map(
       (c) =>
-        `<tr><td>${esc(md(c.date, y))}</td><td>${esc(c.label)}${c.note ? `<div class="dim">${esc(c.note)}</div>` : ""}` +
-        `${c.paid ? "" : `<br><span class="tag unpaid">Not paid yet</span>`}</td><td class="n amt">${esc(dollars(c.amount))}</td></tr>`,
+        `<tr><td>${esc(md(c.date))}</td><td>${esc(c.label)}${c.note ? `<div class="dim">${esc(c.note)}</div>` : ""}` +
+        `${c.paid ? "" : `<br><span class="tag unpaid">${tx("Not paid yet")}</span>`}</td><td class="n amt">${esc(dollars(c.amount))}</td></tr>`,
     )
     .join("");
 
   const credits = s.credits
     .map(
       (c) =>
-        `<tr><td>${esc(md(c.usedOn, y))}</td><td>Credit used${c.note ? `<div class="dim">${esc(c.note)}</div>` : ""}</td>` +
+        `<tr><td>${esc(md(c.usedOn))}</td><td>${tx("Credit used")}${c.note ? `<div class="dim">${esc(c.note)}</div>` : ""}</td>` +
         `<td class="n amt credit">${esc(dollars(-c.amount))}</td></tr>`,
     )
     .join("");
@@ -130,52 +143,56 @@ export const statementSheetHtml = (
   const monthRows = (months ?? [])
     .map((m) => {
       const extras = [
-        m.charges ? `incl. ${esc(dollars(m.charges))} charges` : "",
-        m.credits ? `${esc(dollars(-m.credits))} credit used` : "",
+        m.charges ? tx("incl. {amount} charges", { amount: dollars(m.charges) }) : "",
+        m.credits ? tx("{amount} credit used", { amount: dollars(-m.credits) }) : "",
       ].filter(Boolean);
       return (
-        `<tr><td class="mo">${esc(format(parseISO(`${m.month}-01`), "MMMM"))}` +
+        `<tr><td class="mo">${esc(fmt(parseISO(`${m.month}-01`), "MMMM"))}` +
         `${extras.length ? `<div class="dim">${extras.join(" · ")}</div>` : ""}` +
-        `${m.toPay > 0 ? `<br><span class="tag held">${esc(dollars(m.toPay))} not paid yet</span>` : ""}</td>` +
+        `${m.toPay > 0 ? `<br><span class="tag held">${tx("{amount} not paid yet", { amount: dollars(m.toPay) })}</span>` : ""}</td>` +
         `<td class="n">${m.nights || "–"}</td><td class="n amt">${esc(dollars(m.total))}</td></tr>`
       );
     })
     .join("");
 
   const nothing = !stays && !charges && !credits;
-  const t = s.totals;
+  const tot = s.totals;
   // Sub-lines only when there is more than stays to add up; a bill that is
   // stays alone goes straight to its total.
   const subLines =
     charges || credits
-      ? `<div><span>Stays</span><span>${esc(dollars(t.stays))}</span></div>` +
-        (charges ? `<div><span>Charges</span><span>${esc(dollars(t.charges))}</span></div>` : "") +
-        (credits ? `<div class="credit"><span>Credits used</span><span>${esc(dollars(-t.credits))}</span></div>` : "")
+      ? `<div><span>${tx("Stays")}</span><span>${esc(dollars(tot.stays))}</span></div>` +
+        (charges ? `<div><span>${tx("Charges")}</span><span>${esc(dollars(tot.charges))}</span></div>` : "") +
+        (credits ? `<div class="credit"><span>${tx("Credits used")}</span><span>${esc(dollars(-tot.credits))}</span></div>` : "")
       : "";
   const status =
-    t.toPay > 0
-      ? `<div class="due"><span>Still to pay</span><span>${esc(dollars(t.toPay))}</span></div>`
+    tot.toPay > 0
+      ? `<div class="due"><span>${tx("Still to pay")}</span><span>${esc(dollars(tot.toPay))}</span></div>`
       : nothing
         ? ""
-        : `<div class="paid"><span>Paid in full</span><span>✓</span></div>`;
+        : `<div class="paid"><span>${tx("Paid in full")}</span><span>✓</span></div>`;
+
+  const grand = `<div class="sums">${subLines}<div class="grand"><span>${tx("Total for {year}", { year: y })}</span><span>${esc(dollars(tot.total))}</span></div>${status}</div>`;
+  const period = `${fmt(new Date(y, 0, 1), "MMM d")} – ${fmt(new Date(y, 11, 31), "MMM d, yyyy")}`;
+  const th = (en: string, right = false) => `<th${right ? ` class="n"` : ""}>${tx(en)}</th>`;
 
   return `<div class="${SHEET_CLASS}">
-<div class="hd"><div class="brand">TT House<small>Short stays · Silicon Valley</small></div>
-<div class="doc"><b>Statement ${y}</b><span>Issued ${esc(format(issued, "MMM d, yyyy"))}</span></div></div>
-<div class="meta"><div><div class="k">Billed to</div><div class="v">${esc(s.guestName)}</div></div>
-<div class="r"><div class="k">Period</div><div class="v">Jan 1 – Dec 31, ${y}</div></div></div>
-<div class="tiles"><div class="tile"><div class="k">Stays</div><div class="v">${s.stays.length}</div></div>
-<div class="tile"><div class="k">Nights</div><div class="v">${s.nights}</div></div>
-<div class="tile total"><div class="k">Total</div><div class="v">${esc(dollars(t.total))}</div></div></div>
-${nothing ? `<div class="empty">No stays or charges in ${y}.</div>` : ""}
-${monthRows ? `<h3>By month</h3><table><thead><tr><th>Month</th><th class="n">Nights</th><th class="n">Amount</th></tr></thead><tbody>${monthRows}</tbody></table>` : ""}
-${nothing || !months ? "" : `<div class="sums">${subLines}<div class="grand"><span>Total ${y}</span><span>${esc(dollars(t.total))}</span></div>${status}</div>`}
-${showDetail && !nothing ? `<div class="${months ? "detail" : ""}">${months ? "<h2>Every stay</h2>" : ""}` : ""}
-${stays && showDetail ? `<h3>Stays</h3><table><thead><tr><th>Dates</th><th>Room</th><th class="n">Nights</th><th class="n">Amount</th></tr></thead><tbody>${stays}</tbody></table>` : ""}
-${charges && showDetail ? `<h3>Charges</h3><table><thead><tr><th>Date</th><th>Charge</th><th class="n">Amount</th></tr></thead><tbody>${charges}</tbody></table>` : ""}
-${credits && showDetail ? `<h3>Credits</h3><table><thead><tr><th>Date</th><th>Credit</th><th class="n">Amount</th></tr></thead><tbody>${credits}</tbody></table>` : ""}
-${nothing || months ? "" : `<div class="sums">${subLines}<div class="grand"><span>Total ${y}</span><span>${esc(dollars(t.total))}</span></div>${status}</div>`}
+<div class="hd"><div class="brand">TT House<small>${tx("Short stays · Silicon Valley")}</small></div>
+<div class="doc"><b>${tx("Statement {year}", { year: y })}</b><span>${tx("Issued {date}", { date: fmt(issued, "MMM d, yyyy") })}</span></div></div>
+<div class="meta"><div><div class="k">${tx("Billed to")}</div><div class="v">${esc(s.guestName)}</div></div>
+<div class="r"><div class="k">${tx("Period")}</div><div class="v">${esc(period)}</div></div></div>
+<div class="tiles"><div class="tile"><div class="k">${tx("Stays")}</div><div class="v">${s.stays.length}</div></div>
+<div class="tile"><div class="k">${tx("Nights")}</div><div class="v">${s.nights}</div></div>
+<div class="tile total"><div class="k">${tx("Total")}</div><div class="v">${esc(dollars(tot.total))}</div></div></div>
+${nothing ? `<div class="empty">${tx("No stays or charges in {year}.", { year: y })}</div>` : ""}
+${monthRows ? `<h3>${tx("By month")}</h3><table><thead><tr>${th("Month")}${th("Nights", true)}${th("Amount", true)}</tr></thead><tbody>${monthRows}</tbody></table>` : ""}
+${nothing || !months ? "" : grand}
+${showDetail && !nothing ? `<div class="${months ? "detail" : ""}">${months ? `<h2>${tx("Every stay")}</h2>` : ""}` : ""}
+${stays && showDetail ? `<h3>${tx("Stays")}</h3><table><thead><tr>${th("Dates")}${th("Room")}${th("Nights", true)}${th("Amount", true)}</tr></thead><tbody>${stays}</tbody></table>` : ""}
+${charges && showDetail ? `<h3>${tx("Charges")}</h3><table><thead><tr>${th("Date")}${th("Charge")}${th("Amount", true)}</tr></thead><tbody>${charges}</tbody></table>` : ""}
+${credits && showDetail ? `<h3>${tx("Credits")}</h3><table><thead><tr>${th("Date")}${th("Credit")}${th("Amount", true)}</tr></thead><tbody>${credits}</tbody></table>` : ""}
+${nothing || months ? "" : grand}
 ${showDetail && !nothing ? "</div>" : ""}
-<div class="ft">Thank you for staying with us.<q>“Your comfort. Our mission.” — TT House's promise to you.</q></div>
+<div class="ft">${tx("Thank you for staying with us.")}<q>${tx("“Your comfort. Our mission.” — TT House's promise to you")}</q></div>
 </div>`;
 };
