@@ -37,7 +37,7 @@ describe("the yearly bill sheet", () => {
     expect(html).toContain("incl. $30 charges");
     expect(html).toContain("-$25 credit used");
     expect(html).toContain("$170 not paid yet");
-    expect(html).toContain("Total 2026</span><span>$575");
+    expect(html).toContain("Total for 2026</span><span>$575");
     expect(html).toContain("Still to pay</span><span>$170");
     expect(html).toContain("Issued Dec 16, 2026");
   });
@@ -49,9 +49,9 @@ describe("the yearly bill sheet", () => {
     const full = statementSheetHtml(alaa, { everyStay: true });
     expect(full).toContain("Every stay");
     expect(full).toContain("Jan 5 – Jan 8");
-    expect(full).toContain("Held · not paid yet");
+    expect(full).toContain("Held, not paid yet");
     // The total is said once, not again after the detail.
-    expect(count(full, "Total 2026")).toBe(1);
+    expect(count(full, "Total for 2026")).toBe(1);
   });
 
   it("says paid in full when nothing is left", () => {
@@ -67,7 +67,7 @@ describe("the yearly bill sheet", () => {
   it("still lists the stays from a server that sends no months", () => {
     const html = statementSheetHtml({ ...alaa, months: undefined });
     expect(html).toContain("Jan 5 – Jan 8");
-    expect(count(html, "Total 2026")).toBe(1);
+    expect(count(html, "Total for 2026")).toBe(1);
   });
 
   it("says so when the year is empty", () => {
@@ -89,5 +89,36 @@ describe("the yearly bill as a text", () => {
 
   it("lists every stay when the host ticks it on", () => {
     expect(composeStatementText(alaa, "Anh-Tuan", true)).toContain("* Jan 5 – Jan 8, 3 nights, King: $240");
+  });
+});
+
+// TiBook shows guests this same sheet in their language. A line the sheet says
+// that a dictionary lacks would show a Korean guest an English word mid-bill.
+import { DE } from "../i18n/de";
+import { ES } from "../i18n/es";
+import { KO } from "../i18n/ko";
+import { VI } from "../i18n/vi";
+import { ZH } from "../i18n/zh";
+
+describe("the yearly bill sheet in a guest's language", () => {
+  const said = new Set<string>();
+  const record = (en: string, vars?: Record<string, string | number>) => {
+    said.add(en);
+    return vars ? en.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : en;
+  };
+  const withFee = { ...alaa, stays: [{ ...alaa.stays[0], nights: 2, fees: [{ label: "", amount: 20 }, { label: "", amount: -5 }] }, ...alaa.stays.slice(1)] };
+  statementSheetHtml(withFee, { everyStay: true, t: record });
+  statementSheetHtml({ ...alaa, totals: { ...alaa.totals, toPay: 0 } }, { t: record });
+  statementSheetHtml({ ...alaa, stays: [], charges: [], credits: [], months: [] }, { t: record });
+
+  it.each([["de", DE], ["es", ES], ["ko", KO], ["vi", VI], ["zh", ZH]] as const)("has every line of it in %s", (_, dict) => {
+    expect([...said].filter((en) => !(en in dict))).toEqual([]);
+  });
+
+  it("is written by the translator it is given", () => {
+    const html = statementSheetHtml(alaa, { t: (en, vars) => `«${record(en, vars)}»` });
+    expect(html).toContain("«By month»");
+    expect(html).toContain("«Total for 2026»");
+    expect(html).not.toMatch(/>By month</);
   });
 });
