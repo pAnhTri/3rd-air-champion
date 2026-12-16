@@ -59,12 +59,16 @@ export const TT_SCREENS: TTScreen[] = [
   { key: "charges", label: "Charges", hint: "Fees with no stay, such as a cancellation", words: ["fees", "cancellation", "charge"] },
   // A guest asking for their year's bills (Alaa, 2026-12-16).
   // No word here may begin "stat": that is Stats, and "stat" must find it alone.
+  // Money the house owes a guest (host, 2026-12-16: "add in ask TT: credit").
+  // Ahead of Ask TT, which keeps "api credit" for what TT has cost: "credit"
+  // alone now means the guest's, and lists TT's second.
+  { key: "credits", label: "Guest credit", hint: "Money the house owes a guest — give, edit, mark used", words: ["credit", "credits", "owe", "refund"] },
   { key: "statements", label: "Guest bills", hint: "A guest's stays and total for a year", words: ["yearly bills", "year total", "invoice", "receipt"] },
   { key: "rates", label: "Rates", hint: "Guest and room rates", words: ["prices", "pricing", "rate"] },
   { key: "reminderTemplate", label: "Reminder template", hint: "The text a guest gets the day before", words: ["template", "reminder message", "reminder text"] },
   { key: "bookingTemplate", label: "Booking template", hint: "The confirmation text for a booking", words: ["template", "confirmation message", "booking message"] },
   // TT's own window, which also carries what TT has cost this month.
-  { key: "assistant", label: "Ask TT", hint: "The assistant, and what it has cost this month", words: ["spend", "spending", "api cost", "api credit", "credit", "usage", "tt cost"] },
+  { key: "assistant", label: "Ask TT", hint: "The assistant, and what it has cost this month", words: ["spend", "spending", "api cost", "api credit", "usage", "tt cost"] },
 ];
 
 /**

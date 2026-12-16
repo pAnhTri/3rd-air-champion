@@ -21,7 +21,11 @@ describe("a screen, by a word for it", () => {
     expect(labels("todo")).toEqual(["To Do"]);
     // "Can I also know API remaining credit?" — the spend is in TT's window.
     expect(labels("spend")).toEqual(["Ask TT"]);
-    expect(labels("credit")).toEqual(["Ask TT"]);
+    expect(labels("api credit")).toEqual(["Ask TT"]);
+    // "credit" alone is the guest's now (host, 2026-12-16), with TT's spend
+    // still offered second for the API credit it used to mean.
+    expect(labels("credit")).toEqual(["Guest credit", "Ask TT"]);
+    expect(labels("credits")).toEqual(["Guest credit"]);
   });
 
   it("offers both templates for the word they share", () => {
