@@ -1,5 +1,6 @@
 import { Deal } from "../util/lastMinuteDeal";
 import { fetchDeals } from "../util/lastMinuteDealOperations";
+import LastMinuteDealsStrip from "../components/tibook/LastMinuteDealsStrip";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { addDays, format, parseISO, startOfToday } from "date-fns";
 import CalendarNavigator from "../components/tibook/Calendar/CalendarNavigatorDesktop";
@@ -1452,6 +1453,7 @@ const TiBookInner = () => {
           selectedRoomIds={selectedRoomIds}
           onSelectRoom={(id) => setSelectedRoomIds(id ? new Set([id]) : null)}
           onToggleRoom={handleToggleRoom}
+          deals={deals}
           myRates={myRates}
           loyaltyPerNight={myLoyaltyPerNight}
           roomRatings={publishedReviews.roomRatings}
@@ -1571,6 +1573,13 @@ const TiBookInner = () => {
               guest we already greet by name, and a returning guest has the
               most claim on still seeing them. */}
           {currentHost && <HouseFactsStrip hostName={currentHost.name} />}
+          <LastMinuteDealsStrip
+            deals={deals}
+            rooms={roomsForGuest}
+            myRates={myRates}
+            loyaltyPerNight={myLoyaltyPerNight}
+            onPickRoom={(id) => setSelectedRoomIds(new Set([id]))}
+          />
           {rooms.length > 0 && (
             <RoomCards
               rooms={roomsForGuest}
@@ -1783,6 +1792,7 @@ const TiBookInner = () => {
       {isBookingModalOpen && currentHost && (
         <BookingRequestModal
           hostId={currentHost.id}
+          deals={deals}
           calendarId={currentHost.calendar}
           token={token as string}
           rooms={rooms}
