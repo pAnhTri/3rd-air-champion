@@ -1,6 +1,6 @@
 import { format, parseISO } from "date-fns";
 import { guestSignoff } from "./cleanerMessage";
-import type { GuestStatement } from "./guestStatementOperations";
+import type { GuestStatement, StatementMonth } from "./guestStatementOperations";
 
 // The yearly statement as a text the host sends a guest (Alaa, 2026-12-16:
 // "Can you send me my bills in 2026 — the total"). English, like every other
@@ -8,10 +8,13 @@ import type { GuestStatement } from "./guestStatementOperations";
 // one line per stay, the arithmetic a guest can follow down to the total.
 
 // Whole dollars stay whole ("$80"), cents show when there are any ("$80.50"),
-// as the confirmation writes them.
+// as the confirmation writes them. A year runs into thousands, so those get
+// their comma ("$7,700") — a bare "$7700" read as unfinished on the bill.
 export const dollars = (n: number) => {
   const abs = Math.abs(n);
-  const body = Number.isInteger(abs) ? String(abs) : abs.toFixed(2);
+  const body = Number.isInteger(abs)
+    ? abs.toLocaleString("en-US")
+    : abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return `${n < 0 ? "-" : ""}$${body}`;
 };
 
@@ -50,9 +53,27 @@ export const statementLines = (s: GuestStatement): string[] => {
   return lines;
 };
 
-export const composeStatementText = (s: GuestStatement, senderName?: string): string => {
+// One line per month. A regular's year stay by stay is dozens of lines, and
+// "the guest will get lost" before the total (host, 2026-12-16) — so the bill
+// leads with at most twelve, and every stay is there only when asked for.
+export const monthLine = (m: StatementMonth): string => {
+  const name = format(parseISO(`${m.month}-01`), "MMM");
+  const what = m.nights > 0 ? `${nightsWord(m.nights)}, ` : "";
+  const extras = [
+    m.charges ? `incl. ${dollars(m.charges)} charges` : "",
+    m.credits ? `${dollars(-m.credits)} credit` : "",
+    m.toPay > 0 ? `${dollars(m.toPay)} not paid yet` : "",
+  ].filter(Boolean);
+  return `* ${name}: ${what}${dollars(m.total)}${extras.length ? ` (${extras.join("; ")})` : ""}`;
+};
+
+/** Month lines, or every stay when asked — or when the server sent no months. */
+export const billLines = (s: GuestStatement, everyStay = false): string[] =>
+  everyStay || !s.months ? statementLines(s) : s.months.map(monthLine);
+
+export const composeStatementText = (s: GuestStatement, senderName?: string, everyStay = false): string => {
   const first = s.guestName.trim().split(/\s+/)[0] ?? "";
-  const lines = statementLines(s);
+  const lines = billLines(s, everyStay);
   const body =
     lines.length === 0
       ? `You had no stays with us in ${s.year}.`

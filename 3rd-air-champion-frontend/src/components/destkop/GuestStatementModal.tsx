@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { format, parseISO } from "date-fns";
 import { FaChevronLeft, FaChevronRight } from "react-icons/fa";
 import {
   fetchGuestStatement,
@@ -8,7 +7,9 @@ import {
   GuestStatement,
   StatementRow,
 } from "../../util/guestStatementOperations";
-import { composeStatementText, dollars, statementLines } from "../../util/guestStatementText";
+import { composeStatementText, dollars } from "../../util/guestStatementText";
+import { printInPlace } from "../../util/printInPlace";
+import { SHEET_CSS, statementSheetHtml } from "../../util/statementSheet";
 
 // A guest's year with the house, for the host to read and send (Money →
 // Guest bills). Alaa texted on 2026-12-16 "Can you send me my bills in
@@ -30,44 +31,14 @@ interface GuestStatementModalProps {
 
 const THIS_YEAR = new Date().getFullYear();
 
-const escapeHtml = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-// A page of its own to print or save as a PDF — some guests need a document,
-// not a text, for an employer or a tax return. Built from the same lines as the
-// text, so the two say the same thing.
-const openPrintable = (s: GuestStatement) => {
-  const rows = statementLines(s)
-    .map((l) => `<li>${escapeHtml(l.replace(/^\*\s*/, "").trim())}</li>`)
-    .join("");
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(
-    `${s.guestName} — ${s.year} statement`,
-  )}</title><style>
-    body{font-family:system-ui,-apple-system,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#111}
-    h1{font-size:20px;margin:0 0 4px} p{margin:4px 0;color:#444} ul{padding-left:18px;line-height:1.7}
-    .total{font-size:18px;font-weight:700;margin-top:16px;color:#111}
-  </style></head><body>
-    <h1>TT House — statement for ${s.year}</h1>
-    <p>${escapeHtml(s.guestName)}</p>
-    <p>${s.nights} night${s.nights === 1 ? "" : "s"}</p>
-    <ul>${rows || "<li>No stays this year.</li>"}</ul>
-    <p class="total">Total for ${s.year}: ${escapeHtml(dollars(s.totals.total))}</p>
-    ${s.totals.toPay > 0 ? `<p>Still to pay: ${escapeHtml(dollars(s.totals.toPay))}</p>` : ""}
-    <p style="margin-top:24px">“Your comfort. Our mission.” — TT House's promise to you.</p>
-  </body></html>`;
-  const win = window.open("", "_blank");
-  if (!win) return false;
-  win.document.write(html);
-  win.document.close();
-  win.focus();
-  win.print();
-  return true;
-};
-
-const shortDate = (key: string, year: number) => {
-  const d = parseISO(key);
-  return format(d, d.getFullYear() === year ? "MMM d" : "MMM d, yyyy");
-};
+// Printed in place (util/printInPlace): a new window closed TiMag on the
+// host's phone. The sheet printed is the one on screen (util/statementSheet).
+const printStatement = (s: GuestStatement, everyStay: boolean) =>
+  printInPlace({
+    title: `${s.guestName} — ${s.year} statement`,
+    css: SHEET_CSS,
+    bodyHtml: statementSheetHtml(s, { everyStay }),
+  });
 
 const GuestStatementModal = ({ onClose, senderName }: GuestStatementModalProps) => {
   const [year, setYear] = useState(THIS_YEAR);
@@ -78,6 +49,9 @@ const GuestStatementModal = ({ onClose, senderName }: GuestStatementModalProps) 
   const [statement, setStatement] = useState<GuestStatement | null>(null);
   const [statementError, setStatementError] = useState("");
   const [note, setNote] = useState("");
+  // Off by default: the months are the bill; every stay is for a guest who
+  // asks for the detail (a regular's year is dozens of stays).
+  const [everyStay, setEveryStay] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -113,7 +87,11 @@ const GuestStatementModal = ({ onClose, senderName }: GuestStatementModalProps) 
     );
   }, [rows, query]);
 
-  const text = statement ? composeStatementText(statement, senderName) : "";
+  const text = statement ? composeStatementText(statement, senderName, everyStay) : "";
+  const sheet = useMemo(
+    () => (statement ? `<style>${SHEET_CSS}</style>${statementSheetHtml(statement, { everyStay })}` : ""),
+    [statement, everyStay],
+  );
   const firstName = picked?.name.trim().split(/\s+/)[0] ?? "";
 
   const copy = async () => {
@@ -177,77 +155,25 @@ const GuestStatementModal = ({ onClose, senderName }: GuestStatementModalProps) 
               >
                 ← All guests in {year}
               </button>
-              <div>
-                <div className="text-lg font-bold text-gray-900">{picked.name}</div>
-                {statement && (
-                  <div className="text-xs text-gray-500">
-                    {statement.nights} night{statement.nights === 1 ? "" : "s"} in {year}
-                  </div>
-                )}
-              </div>
               {statementError && <p className="text-sm text-rose-600">{statementError}</p>}
-              {!statement && !statementError && <p className="text-sm text-gray-400">Adding up {year}…</p>}
+              {!statement && !statementError && <p className="text-sm text-gray-400">Adding up {picked.name}'s {year}…</p>}
               {statement && (
                 <>
-                  <ul className="flex flex-col divide-y divide-gray-100 rounded-xl border border-gray-100">
-                    {statement.stays.map((s) => (
-                      <li key={`${s.start}${s.room}`} className="flex items-start justify-between gap-3 px-3 py-2 text-sm">
-                        <div className="min-w-0">
-                          <div className="font-medium text-gray-800">
-                            {shortDate(s.start, year)} – {shortDate(s.checkout, year)} · {s.room}
-                          </div>
-                          <div className="text-xs text-gray-500">
-                            {s.nights === s.stayNights
-                              ? `${s.nights} night${s.nights === 1 ? "" : "s"}`
-                              : `${s.nights} of ${s.stayNights} nights in ${year}`}
-                            {s.fees.map((f) => ` · ${f.label || "Fee"} ${dollars(f.amount)}`).join("")}
-                          </div>
-                          {s.status === "reserved" && (
-                            <span className="mt-0.5 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
-                              Held, not paid yet
-                            </span>
-                          )}
-                        </div>
-                        <div className="shrink-0 font-semibold text-gray-900">{dollars(s.total)}</div>
-                      </li>
-                    ))}
-                    {statement.charges.map((c, i) => (
-                      <li key={`c${i}`} className="flex items-start justify-between gap-3 px-3 py-2 text-sm">
-                        <div className="min-w-0">
-                          <div className="font-medium text-gray-800">
-                            {shortDate(c.date, year)} · {c.label}
-                          </div>
-                          {(c.note || !c.paid) && (
-                            <div className="text-xs text-gray-500">
-                              {[c.note, c.paid ? "" : "not paid yet"].filter(Boolean).join(" · ")}
-                            </div>
-                          )}
-                        </div>
-                        <div className="shrink-0 font-semibold text-gray-900">{dollars(c.amount)}</div>
-                      </li>
-                    ))}
-                    {statement.credits.map((c, i) => (
-                      <li key={`r${i}`} className="flex items-start justify-between gap-3 px-3 py-2 text-sm">
-                        <div className="min-w-0">
-                          <div className="font-medium text-gray-800">{shortDate(c.usedOn, year)} · Credit used</div>
-                          {c.note && <div className="text-xs text-gray-500">{c.note}</div>}
-                        </div>
-                        <div className="shrink-0 font-semibold text-emerald-700">{dollars(-c.amount)}</div>
-                      </li>
-                    ))}
-                    {statement.stays.length + statement.charges.length + statement.credits.length === 0 && (
-                      <li className="px-3 py-3 text-sm text-gray-400">Nothing in {year}.</li>
-                    )}
-                  </ul>
-                  <div className="flex items-baseline justify-between rounded-xl bg-emerald-50 px-3 py-2">
-                    <span className="text-sm font-semibold text-emerald-800">Total for {year}</span>
-                    <span className="text-xl font-bold text-emerald-800">{dollars(statement.totals.total)}</span>
-                  </div>
-                  {statement.totals.toPay > 0 && (
-                    <p className="text-xs text-amber-700">
-                      {dollars(statement.totals.toPay)} of it is still to pay (held stays and unpaid charges).
-                    </p>
-                  )}
+                  <label className="flex cursor-pointer items-center gap-2 self-start rounded-full border border-gray-200 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                    <input
+                      type="checkbox"
+                      checked={everyStay}
+                      onChange={(e) => setEveryStay(e.target.checked)}
+                      className="h-4 w-4 accent-emerald-600"
+                    />
+                    Every stay
+                    <span className="text-xs font-normal text-gray-400">({statement.stays.length})</span>
+                  </label>
+                  {/* The bill exactly as it prints and as the guest gets it. */}
+                  <div
+                    className="overflow-hidden rounded-xl border border-gray-200 shadow-sm"
+                    dangerouslySetInnerHTML={{ __html: sheet }}
+                  />
                   <div className="flex flex-wrap gap-2">
                     {picked.phone && (
                       <a
@@ -267,7 +193,7 @@ const GuestStatementModal = ({ onClose, senderName }: GuestStatementModalProps) 
                     <button
                       type="button"
                       onClick={() => {
-                        if (!openPrintable(statement)) setNote("The browser blocked the new page. Allow pop-ups for TiMag and try again.");
+                        printStatement(statement, everyStay);
                       }}
                       className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
                     >
@@ -278,7 +204,6 @@ const GuestStatementModal = ({ onClose, senderName }: GuestStatementModalProps) 
                   <p className="text-[11px] text-gray-400">
                     Text opens your Messages with this written in. Nothing goes until you press send there.
                   </p>
-                  <pre className="whitespace-pre-wrap rounded-xl bg-gray-50 px-3 py-2 font-sans text-xs text-gray-700">{text}</pre>
                 </>
               )}
             </div>

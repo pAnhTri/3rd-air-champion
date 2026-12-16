@@ -75,12 +75,39 @@ export interface StatementCredit {
   amount: number;
 }
 
+/**
+ * One month of the year, all of it added up. A regular stays most weeks, so a
+ * year listed stay by stay is dozens of rows and the guest gets lost before the
+ * total (host, 2026-12-16: "The list is too long and the guest will get
+ * lost"). The bill leads with these — twelve lines at most.
+ *
+ * Same rules as the monthly bill: each night in the month it falls in, a
+ * stay's fees in the month the stay STARTS, a charge on its date, a credit on
+ * the day it was used.
+ */
+export interface StatementMonth {
+  /** yyyy-MM */
+  month: string;
+  nights: number;
+  /** Nights at their own prices, plus the fees of stays starting this month. */
+  stays: number;
+  charges: number;
+  /** Credits used, as a positive number taken off. */
+  credits: number;
+  /** stays + charges − credits. */
+  total: number;
+  /** Held nights (and their fees) and unpaid charges. */
+  toPay: number;
+}
+
 export interface GuestStatement {
   year: number;
   guestName: string;
   stays: StatementStay[];
   charges: StatementCharge[];
   credits: StatementCredit[];
+  /** Only the months with something in them, January first. */
+  months: StatementMonth[];
   nights: number;
   totals: {
     /** Every stay's total, held ones included. */
@@ -163,6 +190,13 @@ export const buildGuestStatement = (input: StatementInput): GuestStatement => {
   // stays back to back in one room), or on a change between held and confirmed
   // — so each stay is wholly one or the other, as calendarBookingsByGuest has it.
   const stays: StatementStay[] = [];
+  const monthMap = new Map<string, StatementMonth>();
+  const monthOf = (key: string) => {
+    const month = key.slice(0, 7);
+    let m = monthMap.get(month);
+    if (!m) monthMap.set(month, (m = { month, nights: 0, stays: 0, charges: 0, credits: 0, total: 0, toPay: 0 }));
+    return m;
+  };
   for (const [room, nights] of byRoom) {
     nights.sort((a, b) => a.key.localeCompare(b.key));
     let i = 0;
@@ -187,6 +221,17 @@ export const buildGuestStatement = (input: StatementInput): GuestStatement => {
       const feesHere = startKey.startsWith(yearPrefix) ? first.fees : [];
       const nightsAmount = cents(inYear.reduce((s, n) => s + n.price, 0));
       const feesSum = feesHere.reduce((s, f) => s + f.amount, 0);
+      for (const n of inYear) {
+        const m = monthOf(n.key);
+        m.nights += 1;
+        m.stays += n.price;
+        if (n.reserved) m.toPay += n.price;
+      }
+      if (feesHere.length > 0) {
+        const m = monthOf(startKey);
+        m.stays += feesSum;
+        if (first.reserved) m.toPay += feesSum;
+      }
       stays.push({
         start: startKey,
         checkout: nextKey(run[run.length - 1].key),
@@ -210,6 +255,23 @@ export const buildGuestStatement = (input: StatementInput): GuestStatement => {
     .map((c) => ({ usedOn: String(c.usedOn), note: String(c.note ?? ""), amount: cents(Number(c.amount)) }))
     .sort((a, b) => a.usedOn.localeCompare(b.usedOn));
 
+  for (const c of charges) {
+    const m = monthOf(c.date);
+    m.charges += c.amount;
+    if (!c.paid) m.toPay += c.amount;
+  }
+  for (const c of credits) monthOf(c.usedOn).credits += c.amount;
+  const months = [...monthMap.values()]
+    .map((m) => ({
+      ...m,
+      stays: cents(m.stays),
+      charges: cents(m.charges),
+      credits: cents(m.credits),
+      total: cents(m.stays + m.charges - m.credits),
+      toPay: cents(m.toPay),
+    }))
+    .sort((a, b) => a.month.localeCompare(b.month));
+
   const staysSum = cents(stays.reduce((s, x) => s + x.total, 0));
   const chargesSum = cents(charges.reduce((s, c) => s + c.amount, 0));
   const creditsSum = cents(credits.reduce((s, c) => s + c.amount, 0));
@@ -222,6 +284,7 @@ export const buildGuestStatement = (input: StatementInput): GuestStatement => {
     stays,
     charges,
     credits,
+    months,
     nights: stays.reduce((n, s) => n + s.nights, 0),
     totals: {
       stays: staysSum,

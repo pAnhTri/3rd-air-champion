@@ -19,12 +19,25 @@ export interface StatementStay {
   status: "confirmed" | "reserved";
 }
 
+/** One month, all added up — see backend util/guestStatement StatementMonth. */
+export interface StatementMonth {
+  month: string; // yyyy-MM
+  nights: number;
+  stays: number; // nights at their prices + fees of stays starting this month
+  charges: number;
+  credits: number; // positive, taken off
+  total: number;
+  toPay: number;
+}
+
 export interface GuestStatement {
   year: number;
   guestName: string;
   stays: StatementStay[];
   charges: { date: string; label: string; note: string; amount: number; paid: boolean }[];
   credits: { usedOn: string; note: string; amount: number }[];
+  /** Missing only from a server older than the monthly bill. */
+  months?: StatementMonth[];
   nights: number;
   totals: { stays: number; charges: number; credits: number; total: number; toPay: number };
 }
