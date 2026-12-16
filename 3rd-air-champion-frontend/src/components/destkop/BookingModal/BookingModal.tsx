@@ -25,6 +25,7 @@ import { parseReservation, tidyConfirmationCode } from "../../../util/airbnbRese
 import { parseDateText } from "../../../util/dateText";
 import { groupConsecutiveDates } from "../../../util/cartGrouping";
 import { ConfirmationBooking } from "../MainView/hooks/useMessaging";
+import { changeGuestCredit, CreditEntry, fetchGuestCredits } from "../../../util/guestCredit";
 
 interface BookingPrefill {
   guestId: string | null;
@@ -61,7 +62,12 @@ interface BookingModalProps {
   setShowAddPane: React.Dispatch<React.SetStateAction<"guest" | "room" | null>>;
   // Same confirmation template as the GuestView "Confirm Booking" button, but billed only
   // for the rows booked here.
-  buildConfirmationForBookings: (guestName: string, bookings: ConfirmationBooking[], totalPaidAmount?: number) => string;
+  buildConfirmationForBookings: (
+    guestName: string,
+    bookings: ConfirmationBooking[],
+    totalPaidAmount?: number,
+    creditUsed?: number,
+  ) => string;
 }
 
 type FlatBooking = { room: string; date: Date; duration: number };
@@ -475,6 +481,53 @@ const BookingModal = ({
   const watchedGuestName = selectedGuest?.name ?? "";
   const guestPhone = selectedGuest?.phone ?? "";
 
+  // ── Guest credit ─────────────────────────────────────────────────────────
+  // Money the house owes this guest (util/guestCredit). A guest with $20
+  // credit asked to book and was quoted the full price — nothing here knew
+  // about it (host, 2026-12-16). The host chose: it comes off when the booking
+  // is made, by a tick that is ON by default, and ticking it MARKS the credit
+  // used, so the same $20 can never come off two bookings.
+  //
+  // It stays on the guest, never written onto the stay as a fee: that was
+  // tried on 2026-12-05 and put Alaa's credit on the wrong stay.
+  const [openCredits, setOpenCredits] = useState<CreditEntry[]>([]);
+  const [useCredit, setUseCredit] = useState(true);
+  // The credits THIS window has marked used. The text is built from these,
+  // never from the tick: a credit the guest is told about must be recorded.
+  const [appliedCredits, setAppliedCredits] = useState<CreditEntry[]>([]);
+  const [creditError, setCreditError] = useState("");
+  const creditWriting = useRef(false);
+  const creditUsed = Math.round(appliedCredits.reduce((sum, c) => sum + c.amount, 0) * 100) / 100;
+
+  useEffect(() => {
+    setOpenCredits([]);
+    // Once credit has been applied the guest cannot change under it.
+    if (!selectedGuest || selectedGuest.name === "AirBnB" || !token || appliedCredits.length > 0) return;
+    let live = true;
+    fetchGuestCredits(selectedGuest.id, token)
+      .then((r) => live && setOpenCredits(r.credits.filter((c) => !c.used && c.amount > 0)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refetch per guest only
+  }, [selectedGuest?.id]);
+
+  const markCredits = async (credits: CreditEntry[], used: boolean) => {
+    if (!selectedGuest || !token || creditWriting.current) return false;
+    creditWriting.current = true;
+    setCreditError("");
+    try {
+      for (const c of credits) await changeGuestCredit(selectedGuest.id, c.id, { used }, token);
+      return true;
+    } catch {
+      setCreditError(used ? "The credit couldn't be marked used. Try again." : "The credit couldn't be put back. Try again.");
+      return false;
+    } finally {
+      creditWriting.current = false;
+    }
+  };
+
   // What the host is deciding the discount against: how many separate stays
   // this guest has had, and the tier that earns. Same helper and the same
   // thresholds as the guest list, so a guest called "Valued" there is never
@@ -550,6 +603,29 @@ const BookingModal = ({
   const hasResults = bookingResults.length > 0;
   const hasSuccess = successfulResults.length > 0;
 
+  // The booking exists: apply the credit if the tick is on and it is not
+  // applied yet. Unticking puts it back to unused (toggleCredit).
+  useEffect(() => {
+    // Only where the box is on screen (a guest with a phone): a credit marked
+    // used that the host never saw would be the silent change they turned down.
+    if (!hasSuccess || !guestPhone || !useCredit || openCredits.length === 0 || appliedCredits.length > 0) return;
+    const credits = openCredits;
+    markCredits(credits, true).then((ok) => ok && setAppliedCredits(credits));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- markCredits is guarded by its ref
+  }, [hasSuccess, guestPhone, useCredit, openCredits, appliedCredits.length]);
+
+  const toggleCredit = async (on: boolean) => {
+    if (creditWriting.current) return;
+    if (!on && appliedCredits.length > 0) {
+      if (await markCredits(appliedCredits, false)) {
+        setAppliedCredits([]);
+        setUseCredit(false);
+      }
+      return;
+    }
+    setUseCredit(on);
+  };
+
   // Same confirmation template as "Confirm Booking", but billed only for the rows just
   // booked here (not the guest's whole month).
   const bookedLineItems = successfulResults
@@ -564,7 +640,7 @@ const BookingModal = ({
   const prepaid = Math.max(0, parseFloat(prepaidAmount) || 0);
   const confirmationText =
     guestPhone && bookedLineItems.length > 0
-      ? buildConfirmationForBookings(watchedGuestName, bookedLineItems, prepaid)
+      ? buildConfirmationForBookings(watchedGuestName, bookedLineItems, prepaid, creditUsed)
       : "";
 
   const handleSendText = () => {
@@ -1070,6 +1146,11 @@ const BookingModal = ({
                     {errors.guest.message}
                   </span>
                 )}
+                {openCredits.length > 0 && (
+                  <p className="mt-1 text-xs font-semibold text-emerald-700">
+                    💵 ${openCredits.reduce((s, c) => s + c.amount, 0)} credit not used yet — it comes off this booking.
+                  </p>
+                )}
               </div>
               )}
               <div className="w-36">
@@ -1391,6 +1472,34 @@ const BookingModal = ({
                   <p className="text-xs text-gray-500">
                     Sends to {watchedGuestName} at {guestPhone}
                   </p>
+                  {(openCredits.length > 0 || appliedCredits.length > 0) && (
+                    <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2">
+                      <label className="flex cursor-pointer items-start gap-2 text-sm text-emerald-900">
+                        <input
+                          type="checkbox"
+                          checked={useCredit && appliedCredits.length > 0}
+                          onChange={(e) => toggleCredit(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 accent-emerald-600"
+                        />
+                        <span className="min-w-0">
+                          <span className="font-semibold">
+                            Use ${(appliedCredits.length > 0 ? appliedCredits : openCredits).reduce((s, c) => s + c.amount, 0)} credit
+                          </span>
+                          {(appliedCredits.length > 0 ? appliedCredits : openCredits).some((c) => c.note) && (
+                            <span className="block text-xs text-emerald-700">
+                              {(appliedCredits.length > 0 ? appliedCredits : openCredits).map((c) => c.note).filter(Boolean).join(" · ")}
+                            </span>
+                          )}
+                          <span className="block text-[11px] text-emerald-700">
+                            {appliedCredits.length > 0
+                              ? "Marked used, and off the text below. Untick to keep it for later."
+                              : "Off by your choice — it stays unused for a later stay."}
+                          </span>
+                        </span>
+                      </label>
+                      {creditError && <p className="mt-1 text-xs font-semibold text-red-600">{creditError}</p>}
+                    </div>
+                  )}
                   {/* Already-prepaid amount (e.g. she paid before you unchecked soft
                       hold). Shows as "Total paid"; the remainder becomes "To pay". */}
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">

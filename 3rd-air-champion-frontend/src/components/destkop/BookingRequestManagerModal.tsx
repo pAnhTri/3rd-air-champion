@@ -19,6 +19,7 @@ import { DANGER_BUTTON, SWIPE_DELETE } from "../shared/dangerButton";
 import StayChangeRequestsPanel from "./StayChangeRequestsPanel";
 import { HostStayChangeRequest, fetchHostStayChanges } from "../../util/stayChangeOperations";
 import { mergeNewById, startLivePoll } from "../../util/livePoll";
+import { fetchGuestCredits } from "../../util/guestCredit";
 
 type RequestOutcome =
   | { type: "booked" }
@@ -865,6 +866,34 @@ const BookingRequestManagerModal = ({
   const getRoom = (roomId: string): roomType | undefined =>
     rooms.find((r) => r.id === roomId);
 
+  // Unused guest credit for each guest with a request waiting, so the card says
+  // so BEFORE the host accepts: a guest with $20 credit asked to book and
+  // nothing here knew (host, 2026-12-16). Accepting opens the booking window,
+  // where the credit is applied and marked used.
+  const [creditByGuest, setCreditByGuest] = useState<Record<string, number>>({});
+  const pendingGuestIds = [
+    ...new Set(
+      requests
+        .filter((r) => r.status === "pending")
+        .map((r) => matchGuest(r.guestPhone)?.id)
+        .filter((id): id is string => !!id),
+    ),
+  ].sort().join(",");
+  useEffect(() => {
+    if (!pendingGuestIds || !token) return;
+    let live = true;
+    Promise.all(
+      pendingGuestIds.split(",").map((id) =>
+        fetchGuestCredits(id, token)
+          .then((r) => [id, r.credits.filter((c) => !c.used).reduce((sum, c) => sum + c.amount, 0)] as const)
+          .catch(() => [id, 0] as const),
+      ),
+    ).then((pairs) => live && setCreditByGuest(Object.fromEntries(pairs)));
+    return () => {
+      live = false;
+    };
+  }, [pendingGuestIds, token]);
+
   const handleAcceptGroup = async (group: BookingRequest[]) => {
     const valid = group.filter((req) => req.duration > 0);
     const zeroDuration = group.filter((req) => req.duration === 0);
@@ -1093,12 +1122,23 @@ const BookingRequestManagerModal = ({
           {(() => {
             const { nights, revenue } = calcGroupStats(group, getRoom, matchGuest, monthMap);
             return revenue > 0 ? (
-              <div className="flex items-center justify-between bg-green-50 border border-green-200 rounded-lg px-3 py-2">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] text-green-600 font-medium">{nights} night{nights !== 1 ? "s" : ""}</span>
+              <>
+                <div className="flex items-center justify-between bg-green-50 border border-green-200 rounded-lg px-3 py-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-green-600 font-medium">{nights} night{nights !== 1 ? "s" : ""}</span>
+                  </div>
+                  <span className="text-sm font-bold text-green-700">{fmtRevenue(revenue)}</span>
                 </div>
-                <span className="text-sm font-bold text-green-700">{fmtRevenue(revenue)}</span>
-              </div>
+                {(() => {
+                  const credit = creditByGuest[matchGuest(group[0].guestPhone)?.id ?? ""] ?? 0;
+                  return credit > 0 ? (
+                    <div className="flex items-center justify-between rounded-lg border border-dashed border-emerald-300 px-3 py-1.5 text-xs text-emerald-800">
+                      <span>💵 ${credit} credit — comes off when you accept</span>
+                      <span className="font-bold">To pay {fmtRevenue(Math.max(0, revenue - credit))}</span>
+                    </div>
+                  ) : null;
+                })()}
+              </>
             ) : null;
           })()}
         </div>

@@ -178,6 +178,22 @@ const BookingRequestModal = ({
   // Credit waiting for her, told as she books: the stay she is asking for is
   // the one it will come off (host, 2026-12-05).
   const [guestCredit, setGuestCredit] = useState({ left: 0, note: "" });
+  // The guest's unused credit, taken off the estimate as the holds popup takes
+  // it off what is owed. A guest with $20 credit was shown the full price here
+  // (host, 2026-12-16); the host applies it, and marks it used, on accepting.
+  const creditLines = (total: number) =>
+    guestCredit.left > 0 && total > 0 ? (
+      <>
+        <div className="flex justify-between items-center px-3 pt-1.5">
+          <span className={`text-sm font-semibold ${theme.textPrimary}`}>✓ {t("Your credit")}</span>
+          <span className={`text-sm font-semibold ${theme.textPrimary}`}>−${Math.min(guestCredit.left, total)}</span>
+        </div>
+        <div className="flex justify-between items-center px-3 pb-1">
+          <span className={`text-sm font-semibold ${theme.surfaceText2}`}>{t("Total to pay")}</span>
+          <span className={`text-sm font-bold ${theme.textPrimary}`}>~${Math.max(0, total - guestCredit.left)}</span>
+        </div>
+      </>
+    ) : null;
   const [guestTotalNights, setGuestTotalNights] = useState(0);
   const [guestMemberSince, setGuestMemberSince] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
@@ -1187,10 +1203,13 @@ const BookingRequestModal = ({
                       }
                       if (!hasSomePricing) return null;
                       return (
-                        <div className={`flex justify-between items-center px-3 py-2 ${theme.tagBg} border ${theme.tagBorder} rounded-xl mt-1`}>
-                          <span className={`text-sm font-semibold ${theme.surfaceText2}`}>{t("Total estimate")}</span>
-                          <span className={`text-sm font-bold ${theme.textPrimary}`}>~${total}</span>
-                        </div>
+                        <>
+                          <div className={`flex justify-between items-center px-3 py-2 ${theme.tagBg} border ${theme.tagBorder} rounded-xl mt-1`}>
+                            <span className={`text-sm font-semibold ${theme.surfaceText2}`}>{t("Total estimate")}</span>
+                            <span className={`text-sm font-bold ${theme.textPrimary}`}>~${total}</span>
+                          </div>
+                          {creditLines(total)}
+                        </>
                       );
                     })()}
                   </div>
@@ -1252,6 +1271,8 @@ const BookingRequestModal = ({
                       </span>
                     </div>
                   )}
+                  {watchedRoom && watchedDuration > 0 && getRoomPrice(watchedRoom) !== null &&
+                    creditLines(getRoomPrice(watchedRoom)! * watchedDuration)}
                 </div>
               ))}
 
