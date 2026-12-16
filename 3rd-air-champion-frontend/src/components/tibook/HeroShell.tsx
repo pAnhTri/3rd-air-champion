@@ -746,7 +746,7 @@ const HeroShell = ({
 
       {/* Deals before the rooms: Hero drew no deal at all, so a $55 night
           changed nothing a guest could see (host, 2026-12-16). */}
-      <LastMinuteDealsStrip deals={deals} rooms={activeRooms} myRates={myRates} loyaltyPerNight={loyaltyPerNight} onPickRoom={(id) => onSelectRoom(id)} />
+      <LastMinuteDealsStrip deals={deals} rooms={activeRooms} myRates={myRates} loyaltyPerNight={loyaltyPerNight} onPickRoom={(id) => onSelectRoom(id)} large />
       {/* ── The rooms: 2 of the 5 parts under the header ─────────────────── */}
       {/* A fixed height, not a share of the screen: this is the part that
           scrolls away. svh — the screen WITH the browser bar — so the photos
