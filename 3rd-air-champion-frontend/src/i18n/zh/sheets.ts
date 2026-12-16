@@ -205,4 +205,17 @@ export const sheets: Record<string, string> = {
   "Back": "返回",
   "Withdraw request": "撤回申请",
   "We couldn't make your last change to this stay — the reason is in your chat.": "您上次对此住宿的更改未能完成，原因请见聊天。",
+  // A guest's own bill for a year (YearStatementPanel).
+  "Your bill by year": "按年查看账单",
+  "Loading your bill…": "正在加载您的账单…",
+  "We couldn't load your bill. Please try again.": "账单未能加载，请再试一次。",
+  "No stays with us in {year}.": "您在{year}年没有入住记录。",
+  "{n} of {m} nights in {year}": "{m}晚中有{n}晚在{year}年",
+  "Held, not paid yet": "已保留，尚未付款",
+  "Not paid yet": "尚未付款",
+  "Credit used": "已使用的抵扣额",
+  "Total for {year}": "{year}年合计",
+  "Still to pay": "待付金额",
+  "Print or save as PDF": "打印或存为PDF",
+  "Your bill for {year}": "您的{year}年账单",
 };

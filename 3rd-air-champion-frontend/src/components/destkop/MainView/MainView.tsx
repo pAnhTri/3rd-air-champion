@@ -47,6 +47,7 @@ import ManageGuestModal from "../NavBar/DropDown/ManageGuestModal";
 import CleanersModal from "./CleanersModal";
 import MiscModal from "./MiscModal";
 import ChargesModal from "./ChargesModal";
+import GuestStatementModal from "../GuestStatementModal";
 import AirbnbCheckModal from "./AirbnbCheckModal";
 import { fetchCharges, isChargeInMonth } from "../../../util/chargeOperations";
 import { updateBookingExpectedPayDate } from "../../../util/bookingOperations";
@@ -832,7 +833,7 @@ const MainView = ({
   // the nav bar. Each is a
   // self-contained modal, so TT mounts its own copy rather than reaching into
   // those components for their switches.
-  const [ttModal, setTtModal] = useState<"reminderTemplate" | "bookingTemplate" | "visitors" | "ttQuestions" | "reviews" | "alerts" | null>(null);
+  const [ttModal, setTtModal] = useState<"reminderTemplate" | "bookingTemplate" | "visitors" | "ttQuestions" | "reviews" | "alerts" | "statements" | null>(null);
   // Guest reviews opened from Ask TT at a place: "reviews:<review id>" opens
   // that review in its edit pop-up, "reviews:house" the House tab with Draft
   // and Publish, "reviews:room:<id>" a room (host, 2026-10-10: "tap there and
@@ -896,6 +897,7 @@ const MainView = ({
       stats: () => setIsAvailabilitiesModalOpen(true),
       misc: () => setIsMiscOpen(true),
       charges: () => setIsChargesOpen(true),
+      statements: () => setTtModal("statements"),
       rates: () => setIsRatesOpen(true),
       assistant: () => setIsAskTiMagOpen(true),
       reminderTemplate: () => setTtModal("reminderTemplate"),
@@ -2296,6 +2298,7 @@ const MainView = ({
       {ttModal === "visitors" && <TiBookVisitorsModal onClose={() => setTtModal(null)} />}
       {ttModal === "ttQuestions" && <TTQuestionsModal onClose={() => setTtModal(null)} />}
       {ttModal === "alerts" && <PhoneAlertsWindow onClose={() => setTtModal(null)} />}
+      {ttModal === "statements" && <GuestStatementModal senderName={senderName} onClose={() => setTtModal(null)} />}
       {ttModal === "reviews" && (
         <GuestReviewsModal
           openAt={reviewsAt}

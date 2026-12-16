@@ -206,4 +206,17 @@ export const sheets: Record<string, string> = {
   "Back": "뒤로",
   "Withdraw request": "요청 철회",
   "We couldn't make your last change to this stay — the reason is in your chat.": "이 숙박의 지난 변경은 진행하지 못했어요. 이유는 채팅에 있어요.",
+  // A guest's own bill for a year (YearStatementPanel).
+  "Your bill by year": "연도별 청구서",
+  "Loading your bill…": "청구서를 불러오는 중…",
+  "We couldn't load your bill. Please try again.": "청구서를 불러오지 못했어요. 다시 시도해 주세요.",
+  "No stays with us in {year}.": "{year}년에는 저희 숙소에 머무신 기록이 없어요.",
+  "{n} of {m} nights in {year}": "{m}박 중 {year}년 {n}박",
+  "Held, not paid yet": "예약 보류, 아직 결제 전",
+  "Not paid yet": "아직 결제 전",
+  "Credit used": "사용한 크레딧",
+  "Total for {year}": "{year}년 합계",
+  "Still to pay": "남은 결제 금액",
+  "Print or save as PDF": "인쇄 또는 PDF로 저장",
+  "Your bill for {year}": "{year}년 청구서",
 };

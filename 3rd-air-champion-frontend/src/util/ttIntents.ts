@@ -57,6 +57,9 @@ export const TT_SCREENS: TTScreen[] = [
   { key: "reviews:add", label: "Add a guest review", hint: "Paste it from AirBnB, pick the room", words: ["add review", "add a review", "new review", "paste review", "paste a review"] },
   { key: "misc", label: "Misc", hint: "Other expenses", words: ["expenses", "miscellaneous", "costs"] },
   { key: "charges", label: "Charges", hint: "Fees with no stay, such as a cancellation", words: ["fees", "cancellation", "charge"] },
+  // A guest asking for their year's bills (Alaa, 2026-12-16).
+  // No word here may begin "stat": that is Stats, and "stat" must find it alone.
+  { key: "statements", label: "Guest bills", hint: "A guest's stays and total for a year", words: ["yearly bills", "year total", "invoice", "receipt"] },
   { key: "rates", label: "Rates", hint: "Guest and room rates", words: ["prices", "pricing", "rate"] },
   { key: "reminderTemplate", label: "Reminder template", hint: "The text a guest gets the day before", words: ["template", "reminder message", "reminder text"] },
   { key: "bookingTemplate", label: "Booking template", hint: "The confirmation text for a booking", words: ["template", "confirmation message", "booking message"] },
