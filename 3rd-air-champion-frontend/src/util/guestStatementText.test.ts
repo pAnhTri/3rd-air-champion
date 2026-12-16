@@ -21,6 +21,8 @@ describe("the yearly statement text", () => {
     expect(dollars(80)).toBe("$80");
     expect(dollars(80.5)).toBe("$80.50");
     expect(dollars(-25)).toBe("-$25");
+    expect(dollars(7700)).toBe("$7,700");
+    expect(dollars(1234.5)).toBe("$1,234.50");
   });
 
   it("lists each stay with its nights, room and amount, then the total", () => {

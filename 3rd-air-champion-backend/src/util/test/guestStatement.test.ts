@@ -177,6 +177,48 @@ describe("a guest's yearly statement", () => {
     const s = build(2024, days(stay("2026-03-01", [80])));
     expect(s.stays).toEqual([]);
     expect(s.totals).toEqual({ stays: 0, charges: 0, credits: 0, total: 0, toPay: 0 });
+    expect(s.months).toEqual([]);
+  });
+});
+
+// The bill leads with one line per month — a regular's year stay by stay was
+// too long to follow (host, 2026-12-16). The months must add up to the year,
+// and split exactly as the monthly bill does.
+describe("the statement month by month", () => {
+  it("splits a stay across a month end by the night, fees with the start", () => {
+    const s = build(2026, days(stay("2026-03-30", [80, 80, 90], { fees: [{ label: "Cleaning", amount: 25 }] })));
+    expect(s.months).toEqual([
+      { month: "2026-03", nights: 2, stays: 185, charges: 0, credits: 0, total: 185, toPay: 0 },
+      { month: "2026-04", nights: 1, stays: 90, charges: 0, credits: 0, total: 90, toPay: 0 },
+    ]);
+  });
+
+  it("puts charges and credits in their own months, held nights and unpaid charges in what is left", () => {
+    const s = build(2026, days(stay("2026-05-01", [80]), stay("2026-12-20", [85, 85], { reserved: true })), {
+      charges: [{ date: "2026-05-09", label: "Damage", note: "", amount: 30, paid: false }],
+      credits: [{ amount: 25, note: "Relocation", used: true, usedOn: "2026-07-06" }],
+    });
+    expect(s.months.map((m) => [m.month, m.total, m.toPay])).toEqual([
+      ["2026-05", 110, 30],
+      ["2026-07", -25, 0],
+      ["2026-12", 170, 170],
+    ]);
+  });
+
+  it("always adds up to the year's total and what is still to pay", () => {
+    const s = build(
+      2026,
+      days(
+        stay("2025-12-30", [80, 80, 90], { fees: [{ label: "Cleaning", amount: 20 }] }),
+        stay("2026-02-27", [70.5, 70.5, 70.5], { room: CHILL, fees: [{ label: "Discount", amount: -5 }] }),
+        stay("2026-11-30", [99, 99], { reserved: true, fees: [{ label: "Cleaning", amount: 20 }] }),
+      ),
+      { charges: [{ date: "2026-06-01", label: "Late checkout", note: "", amount: 15, paid: false }] },
+    );
+    const sum = (k: "total" | "toPay" | "nights") => Math.round(s.months.reduce((n, m) => n + m[k], 0) * 100) / 100;
+    expect(sum("total")).toBe(s.totals.total);
+    expect(sum("toPay")).toBe(s.totals.toPay);
+    expect(sum("nights")).toBe(s.nights);
   });
 });
 
