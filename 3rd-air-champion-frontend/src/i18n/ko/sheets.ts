@@ -220,6 +220,7 @@ export const sheets: Record<string, string> = {
   "Print or save as PDF": "인쇄 또는 PDF로 저장",
   "Your bill for {year}": "{year}년 청구서",
   // The yearly statement sheet, shared with TiMag (util/statementSheet).
+  "Bill": "청구서",
   "Short stays · Silicon Valley": "단기 숙박 · 실리콘밸리",
   "Statement {year}": "{year}년 명세서",
   "Issued {date}": "발행일 {date}",
