@@ -5,6 +5,7 @@ import { MdCleaningServices } from "react-icons/md";
 import ProfileDesktop from "./ProfileDesktop";
 import TiBookVisitorsModal from "../TiBookVisitorsModal";
 import TTQuestionsModal from "../TTQuestionsModal";
+import GuestStatementModal from "../GuestStatementModal";
 import GuestReviewsModal from "../GuestReviewsModal";
 import PhoneAlertsWindow from "../PhoneAlertsWindow";
 import { GuestModeContext } from "../../../context";
@@ -138,6 +139,9 @@ const NavBarDesktop = ({
   // Held here for the same reason: self-contained, the house from the token.
   const [isTTQuestionsOpen, setIsTTQuestionsOpen] = useState(false);
   const [isGuestReviewsOpen, setIsGuestReviewsOpen] = useState(false);
+  // Held here for the same reason: the server takes the house from the token
+  // and adds the year up itself.
+  const [isGuestStatementsOpen, setIsGuestStatementsOpen] = useState(false);
   const [isAlertsOpen, setIsAlertsOpen] = useState(false);
 
   const closeAllPanels = () => {
@@ -441,6 +445,15 @@ const NavBarDesktop = ({
           run: () => setIsChargesOpen(true),
         },
         {
+          // Beside Charges: a guest's charges are on their statement too.
+          // Alaa asked for his 2026 bills and their total (2026-12-16).
+          label: "Guest bills",
+          desc: "A guest's stays and total for a year, ready to send them.",
+          emoji: "🧾",
+          hover: "hover:border-emerald-300 hover:text-emerald-600",
+          run: () => setIsGuestStatementsOpen(true),
+        },
+        {
           label: "Rates",
           desc: "Returning guests paying less than the room now charges.",
           emoji: "💲",
@@ -637,6 +650,10 @@ const NavBarDesktop = ({
         )}
       {isTTQuestionsOpen && createPortal(<TTQuestionsModal onClose={() => setIsTTQuestionsOpen(false)} />, document.body)}
       {isGuestReviewsOpen && createPortal(<GuestReviewsModal onClose={() => setIsGuestReviewsOpen(false)} />, document.body)}
+      {/* Portals itself, like ChargesModal. */}
+      {isGuestStatementsOpen && (
+        <GuestStatementModal senderName={name} onClose={() => setIsGuestStatementsOpen(false)} />
+      )}
       {isAlertsOpen && createPortal(<PhoneAlertsWindow onClose={() => setIsAlertsOpen(false)} />, document.body)}
     </div>
   );

@@ -217,4 +217,17 @@ export const sheets: Record<string, string> = {
   "Back": "Volver",
   "Withdraw request": "Retirar solicitud",
   "We couldn't make your last change to this stay — the reason is in your chat.": "No pudimos hacer tu último cambio a esta estadía; el motivo está en tu chat.",
+  // A guest's own bill for a year (YearStatementPanel).
+  "Your bill by year": "Tu cuenta por año",
+  "Loading your bill…": "Cargando tu cuenta…",
+  "We couldn't load your bill. Please try again.": "No pudimos cargar tu cuenta. Inténtalo de nuevo.",
+  "No stays with us in {year}.": "No te hospedaste con nosotros en {year}.",
+  "{n} of {m} nights in {year}": "{n} de {m} noches en {year}",
+  "Held, not paid yet": "Reservada, aún sin pagar",
+  "Not paid yet": "Aún sin pagar",
+  "Credit used": "Crédito usado",
+  "Total for {year}": "Total de {year}",
+  "Still to pay": "Pendiente de pago",
+  "Print or save as PDF": "Imprimir o guardar como PDF",
+  "Your bill for {year}": "Tu cuenta de {year}",
 };

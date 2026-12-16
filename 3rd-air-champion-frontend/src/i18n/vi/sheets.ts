@@ -212,4 +212,17 @@ export const sheets: Record<string, string> = {
   "Back": "Quay lại",
   "Withdraw request": "Rút lại yêu cầu",
   "We couldn't make your last change to this stay — the reason is in your chat.": "Lần đổi gần nhất cho kỳ lưu trú này chưa thực hiện được — lý do có trong tin nhắn.",
+  // A guest's own bill for a year (YearStatementPanel).
+  "Your bill by year": "Hóa đơn theo năm",
+  "Loading your bill…": "Đang tải hóa đơn của bạn…",
+  "We couldn't load your bill. Please try again.": "Chưa tải được hóa đơn của bạn. Bạn thử lại nhé.",
+  "No stays with us in {year}.": "Năm {year} bạn chưa ở chỗ chúng tôi.",
+  "{n} of {m} nights in {year}": "{n} trên {m} đêm thuộc năm {year}",
+  "Held, not paid yet": "Đã giữ chỗ, chưa thanh toán",
+  "Not paid yet": "Chưa thanh toán",
+  "Credit used": "Tín dụng đã dùng",
+  "Total for {year}": "Tổng năm {year}",
+  "Still to pay": "Còn phải trả",
+  "Print or save as PDF": "In hoặc lưu thành PDF",
+  "Your bill for {year}": "Hóa đơn năm {year} của bạn",
 };

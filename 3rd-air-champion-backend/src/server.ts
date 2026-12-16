@@ -25,6 +25,8 @@ import hostMessageRoute from "./route/hostMessageRoute";
 import cleanerRoute from "./route/cleanerRoute";
 import miscRoute from "./route/miscRoute";
 import chargeRoute from "./route/chargeRoute";
+import guestStatementRoute from "./route/guestStatementRoute";
+import guestStatementHostRoute from "./route/guestStatementHostRoute";
 import staffRoute from "./route/staffRoute";
 import workRoute from "./route/workRoute";
 import reminderRoute from "./route/reminderRoute";
@@ -158,6 +160,11 @@ const startServer = async () => {
     // because an automation app has no login; its key is the proof — see
     // route/reminderPhoneRoute. Turning it on is /reminder-phone-host, below.
     apiRouter.use("/reminder-phone", reminderPhoneRoute);
+    // TiBook: a guest reading their own year — stays, charges, the total.
+    // Public for the same reason as /booking-request/get/guest/calendar, which
+    // already answers a phone number with the same stays. The host's side is
+    // /guest-statement-host, below.
+    apiRouter.use("/guest-statement", guestStatementRoute);
 
     // Authenticate all paths from now on
     apiRouter.use(authenticateToken as any);
@@ -171,6 +178,7 @@ const startServer = async () => {
     apiRouter.use("/cleaner", cleanerRoute);
     apiRouter.use("/misc", miscRoute);
     apiRouter.use("/charge", chargeRoute);
+    apiRouter.use("/guest-statement-host", guestStatementHostRoute);
     apiRouter.use("/staff", staffRoute);
     apiRouter.use("/reminder", reminderRoute);
     apiRouter.use("/ai", aiRoute);

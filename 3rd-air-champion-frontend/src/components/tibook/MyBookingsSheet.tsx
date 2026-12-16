@@ -14,6 +14,7 @@ import GuestLoyaltyBanner from "./GuestLoyaltyBanner";
 import AirbnbWelcome, { AirbnbWelcomeFound, fetchAirbnbWelcome } from "./AirbnbWelcome";
 import { useTiBookLang } from "../../contexts/TiBookLanguageContext";
 import StayChangePanel from "./StayChangePanel";
+import YearStatementPanel from "./YearStatementPanel";
 import { fetchGuestStayChanges, withdrawStayChange, StayChangeRequest } from "../../util/stayChangeOperations";
 
 export interface GuestBooking {
@@ -790,6 +791,12 @@ const MyBookingsSheet = ({ hostId, calendarId, doorCode, airbnbAddress, initialP
                 );
               })()}
             </>
+          )}
+
+          {/* A guest's bill for a year: their stays, anything else charged and
+              the total, so they can read it themselves rather than wait for a text. */}
+          {bookings !== null && bookings.length > 0 && phone.trim() && (
+            <YearStatementPanel hostId={hostId} phone={phone} stayDates={bookings.map(dateKey)} />
           )}
 
           {bookings !== null && houseRules?.trim() && (
