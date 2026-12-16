@@ -88,6 +88,11 @@ export const useMessaging = ({
     header: string,
     lineItems: ConfirmationLineItem[],
     totalPaidAmount: number,
+    // Guest credit marked used on THIS booking (BookingModal). It belongs to
+    // the guest, never to a stay, so it is not a fee: it comes off what is
+    // owed, on a line of its own, as the loyalty discount does. A guest with
+    // $20 credit asked to book and was told the full price (host, 2026-12-16).
+    creditUsed = 0,
   ): string => {
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const currentYear = new Date().getFullYear();
@@ -140,8 +145,9 @@ export const useMessaging = ({
     // as arithmetic a guest can follow down the message.
     const grandTotal = totalPrice + feesSum;
     // loyaltySum is negative or zero; it never adds to what is owed.
-    const unpaid = grandTotal + loyaltySum - totalPaidAmount;
+    const unpaid = grandTotal + loyaltySum - creditUsed - totalPaidAmount;
     const loyaltyLine = loyaltySum < 0 ? `\nLoyalty discount = -$${Math.abs(loyaltySum)}` : "";
+    const creditLine = creditUsed > 0 ? `\nYour credit = -$${creditUsed}` : "";
     const politePreface = `Many thanks for your ${numberOfNights === 1 ? "inquiry" : "inquiries"}!`;
     const accomodationPreface = numberOfNights > 3 ? "I do my best to accomodate you." : "";
     // Cancellation policy sent with every confirmation so terms are clear up front.
@@ -150,10 +156,10 @@ export const useMessaging = ({
         ? `\n\n${formatCancellationPolicy(cancellationFullRefundDays, cancellationHalfRefundDays)}`
         : "";
 
-    return `${guestName === "" ? "" : `Hi ${guestName},`}\n${politePreface}${accomodationPreface ? `\n${accomodationPreface}` : ""}\n${header}${details}\nTotal price = $${grandTotal}${loyaltyLine}${totalPaidAmount > 0 ? `\nTotal paid = $${totalPaidAmount}` : ""}${
+    return `${guestName === "" ? "" : `Hi ${guestName},`}\n${politePreface}${accomodationPreface ? `\n${accomodationPreface}` : ""}\n${header}${details}\nTotal price = $${grandTotal}${loyaltyLine}${creditLine}${totalPaidAmount > 0 ? `\nTotal paid = $${totalPaidAmount}` : ""}${
       unpaid > 0
         ? `\nTo pay = ${
-            totalPaidAmount > 0 && loyaltySum === 0
+            totalPaidAmount > 0 && loyaltySum === 0 && creditUsed === 0
               ? `$${grandTotal} - $${totalPaidAmount} = $${unpaid}`
               : `$${unpaid}`
           }`
@@ -245,6 +251,7 @@ export const useMessaging = ({
     guestName: string,
     bookings: ConfirmationBooking[],
     totalPaidAmount = 0, // e.g. a firm/prepaid booking — shows "Total paid" + remaining "To pay"
+    creditUsed = 0, // guest credit marked used on this booking — "Your credit = -$20"
   ): string => {
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const sorted = [...bookings].sort((a, b) =>
@@ -256,7 +263,7 @@ export const useMessaging = ({
     const months = Array.from(monthKeys, (k) => toZonedTime(k, timeZone));
     const lineItems: ConfirmationLineItem[] = sorted.map((b) => ({ ...b, paidNights: 0 }));
     return signed(
-      composeConfirmationText(guestName, monthHeader(months, "Your additional bookings"), lineItems, totalPaidAmount),
+      composeConfirmationText(guestName, monthHeader(months, "Your additional bookings"), lineItems, totalPaidAmount, creditUsed),
     );
   };
 
