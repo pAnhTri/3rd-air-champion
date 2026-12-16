@@ -7,6 +7,8 @@ import { discountedNightly } from "../../util/loyaltyDiscount";
 import { useTiBookTheme, useRoomChip, useCalendarView } from "../../contexts/TiBookThemeContext";
 import { AppearanceMenu } from "./NavBarDesktop";
 import { AskTTButton } from "./AskTT";
+import LastMinuteDealsStrip from "./LastMinuteDealsStrip";
+import type { Deal } from "../../util/lastMinuteDeal";
 import GuestCreditRibbon from "./GuestCreditRibbon";
 import FitsOr from "./FitsOr";
 import type { TTNudge } from "./AskTT";
@@ -63,6 +65,8 @@ const DECK_GLIDE_MS = 220;
 
 interface HeroShellProps {
   host: { name: string; airbnbName?: string };
+  // The house's last-minute deals, shown above the rooms (LastMinuteDealsStrip).
+  deals?: Deal[];
   rooms: roomType[];
   monthMap: Map<string, dayType>;
   selectedRoomIds: Set<string> | null;
@@ -177,7 +181,7 @@ const HeroShell = ({
   reservedStays, reservedMap, currentMonth, onMonthChange, onDateClick,
   onWishListClick, onMyStayClick, onMyStayDetails, onReservedClick, scrollToTodayTrigger,
   scrollToMonthTrigger, onOpenPhotos, onScrollToToday, todayInList, onTodayInViewChange, onMyBookings, onAskTT, ttNudge, ttUnread, onRequest, guestName,
-  actionLabel, hasSelection, usualCount, onOpenUsual, hostIntro, introduceHost, credit = 0, creditNote = "",
+  actionLabel, hasSelection, usualCount, onOpenUsual, hostIntro, introduceHost, credit = 0, creditNote = "", deals = [],
 }: HeroShellProps) => {
   const { theme } = useTiBookTheme();
   const { t, localeTag } = useTiBookLang();
@@ -740,6 +744,9 @@ const HeroShell = ({
         </>
       )}
 
+      {/* Deals before the rooms: Hero drew no deal at all, so a $55 night
+          changed nothing a guest could see (host, 2026-12-16). */}
+      <LastMinuteDealsStrip deals={deals} rooms={activeRooms} myRates={myRates} loyaltyPerNight={loyaltyPerNight} onPickRoom={(id) => onSelectRoom(id)} />
       {/* ── The rooms: 2 of the 5 parts under the header ─────────────────── */}
       {/* A fixed height, not a share of the screen: this is the part that
           scrolls away. svh — the screen WITH the browser bar — so the photos

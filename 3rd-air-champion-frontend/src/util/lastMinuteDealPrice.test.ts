@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { stayPriceWithDeals } from "./lastMinuteDeal";
+
+// Chill at $55 on Thursday and Friday (host, 2026-12-16), which TiBook's
+// estimate ignored: every night was priced at the guest's own rate.
+const deals = [
+  { room: "chill", night: "2026-12-17", price: 55 },
+  { room: "chill", night: "2026-12-18", price: 55 },
+];
+
+describe("a stay's price with last-minute deals", () => {
+  it("charges the deal on its nights and the guest's rate on the rest", () => {
+    expect(stayPriceWithDeals(deals, "chill", "2026-12-17", 3, 75)).toEqual({ total: 55 + 55 + 75, dealNights: 2 });
+  });
+
+  it("keeps the guest's rate where it is already under the deal", () => {
+    expect(stayPriceWithDeals(deals, "chill", "2026-12-17", 2, 50)).toEqual({ total: 100, dealNights: 0 });
+  });
+
+  it("only uses the deal of the room asked for", () => {
+    expect(stayPriceWithDeals(deals, "king", "2026-12-17", 2, 80)).toEqual({ total: 160, dealNights: 0 });
+  });
+
+  it("gives a guest with no rate a price when every night is a deal", () => {
+    expect(stayPriceWithDeals(deals, "chill", "2026-12-17", 2, null)).toEqual({ total: 110, dealNights: 2 });
+  });
+
+  it("gives a guest with no rate no total when a night has no deal", () => {
+    expect(stayPriceWithDeals(deals, "chill", "2026-12-17", 3, null)).toBeNull();
+  });
+
+  it("reads a start with a time on it as that day", () => {
+    expect(stayPriceWithDeals(deals, "chill", "2026-12-18T00:00:00.000Z", 1, 75)).toEqual({ total: 55, dealNights: 1 });
+  });
+});
+
+import { dealLines } from "../components/tibook/LastMinuteDealsStrip";
+
+// "Last minute deals for Chill for only tomorrow", for every guest — a
+// returning one only where their own rate is above the deal (host, 2026-12-16).
+describe("the last-minute deals strip", () => {
+  const rooms = [
+    { id: "chill", name: "Chill" },
+    { id: "king", name: "King" },
+  ] as never[];
+  const all = [...deals, { room: "king", night: "2026-12-18", price: 70 }, { room: "chill", night: "2026-12-15", price: 50 }];
+
+  it("puts a room's nights at one price on one line, soonest first, past nights left out", () => {
+    const lines = dealLines(all, rooms, "2026-12-16");
+    expect(lines.map((l) => [(l.room as { name: string }).name, l.price, l.nights])).toEqual([
+      ["Chill", 55, ["2026-12-17", "2026-12-18"]],
+      ["King", 70, ["2026-12-18"]],
+    ]);
+  });
+
+  it("shows a returning guest only the deals under their own rate", () => {
+    const rate = (room: string) => (room === "chill" ? 55 : 90);
+    const lines = dealLines(all, rooms, "2026-12-16", rate);
+    expect(lines.map((l) => (l.room as { name: string }).name)).toEqual(["King"]);
+  });
+});

@@ -235,4 +235,10 @@ export const shell: Record<string, string> = {
   "{date} removed from your wish list": "위시리스트에서 {date} 삭제됨",
   "Undo": "되돌리기",
   "Add this holiday night?": "이 공휴일 밤도 추가할까요?",
+  // The last-minute deals strip above the rooms (LastMinuteDealsStrip).
+  "incl. {n} deal nights": "특가 {n}박 포함",
+  "Last-minute deals": "마감 임박 특가",
+  "tonight": "오늘 밤",
+  "tomorrow": "내일",
+  "{days} only": "{days}만",
 };

@@ -71,3 +71,35 @@ export const dealTagFor = (
     price: soonest.price,
   };
 };
+
+/**
+ * A stay's price night by night, with deals. The host set $55 deals on Chill
+ * and nothing in TiBook changed (2026-12-16): the request estimate priced every
+ * night at the guest's own rate. A deal night now costs the deal — when it is
+ * under the guest's rate, as on the card (dealTagFor). A guest with no rate yet
+ * gets a price only when EVERY night is a deal night; any other night is a
+ * price the host has not set, so the stay has no total (null).
+ */
+export const stayPriceWithDeals = (
+  deals: Deal[],
+  roomId: string,
+  startKey: string,
+  nights: number,
+  rate: number | null,
+): { total: number; dealNights: number } | null => {
+  let total = 0;
+  let dealNights = 0;
+  for (let i = 0; i < nights; i++) {
+    const night = format(addDays(parseISO(startKey.slice(0, 10)), i), "yyyy-MM-dd");
+    const deal = deals.find((d) => d.room === roomId && d.night === night);
+    if (deal && (rate == null || deal.price < rate)) {
+      total += deal.price;
+      dealNights += 1;
+    } else if (rate != null) {
+      total += rate;
+    } else {
+      return null;
+    }
+  }
+  return { total, dealNights };
+};

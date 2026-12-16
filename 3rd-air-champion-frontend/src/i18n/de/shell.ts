@@ -235,4 +235,10 @@ export const shell: Record<string, string> = {
   "{date} removed from your wish list": "{date} von deiner Wunschliste entfernt",
   "Undo": "Rückgängig",
   "Add this holiday night?": "Diese Feiertagsnacht hinzufügen?",
+  // The last-minute deals strip above the rooms (LastMinuteDealsStrip).
+  "incl. {n} deal nights": "inkl. {n} Angebotsnächte",
+  "Last-minute deals": "Last-Minute-Angebote",
+  "tonight": "heute Nacht",
+  "tomorrow": "morgen",
+  "{days} only": "nur {days}",
 };

@@ -254,4 +254,10 @@ export const shell: Record<string, string> = {
   "{date} removed from your wish list": "{date} se quitó de tu lista de deseos",
   "Undo": "Deshacer",
   "Add this holiday night?": "¿Agregar esta noche festiva?",
+  // The last-minute deals strip above the rooms (LastMinuteDealsStrip).
+  "incl. {n} deal nights": "incl. {n} noches en oferta",
+  "Last-minute deals": "Ofertas de última hora",
+  "tonight": "esta noche",
+  "tomorrow": "mañana",
+  "{days} only": "solo {days}",
 };

@@ -237,4 +237,10 @@ export const shell: Record<string, string> = {
   "{date} removed from your wish list": "已将 {date} 从心愿单中移除",
   "Undo": "撤销",
   "Add this holiday night?": "要加上这个节假日的晚上吗？",
+  // The last-minute deals strip above the rooms (LastMinuteDealsStrip).
+  "incl. {n} deal nights": "含 {n} 晚特价",
+  "Last-minute deals": "临时特价",
+  "tonight": "今晚",
+  "tomorrow": "明天",
+  "{days} only": "仅限{days}",
 };

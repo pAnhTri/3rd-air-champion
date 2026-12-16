@@ -1,4 +1,5 @@
 ﻿import { useEffect, useMemo, useRef, useState } from "react";
+import { Deal, stayPriceWithDeals } from "../../util/lastMinuteDeal";
 import { useForm, SubmitHandler } from "react-hook-form";
 import AirbnbWelcome from "./AirbnbWelcome";
 import { withUsCodeDropped } from "../../util/formatPhone";
@@ -21,6 +22,8 @@ import GuestLoyaltyBanner from "./GuestLoyaltyBanner";
 
 interface BookingRequestModalProps {
   hostId: string;
+  // The house's last-minute deals: a deal night is priced at the deal.
+  deals?: Deal[];
   calendarId: string;
   token: string;
   rooms: roomType[];
@@ -151,6 +154,7 @@ const BookingRequestModal = ({
   cancellationFullRefundDays,
   cancellationHalfRefundDays,
   houseRules,
+  deals = [],
 }: BookingRequestModalProps) => {
   const { theme } = useTiBookTheme();
   const roomChip = useRoomChip();
@@ -464,6 +468,21 @@ const BookingRequestModal = ({
   const getRoomPrice = (roomId: string): number | null => {
     if (!guestPricing) return null;
     return guestPricing.find((p) => p.room === roomId)?.price ?? null;
+  };
+
+  // A stay's estimate night by night, deal nights at the deal (util/
+  // lastMinuteDeal). Every night was priced at the guest's own rate, so a $55
+  // deal changed nothing here (host, 2026-12-16). null when there is no price.
+  const stayCost = (roomId: string, start: string, nights: number) =>
+    stayPriceWithDeals(deals, roomId, start, nights, getRoomPrice(roomId));
+  const groupCost = (roomId: string, ranges: { start: string; nights: number }[]) => {
+    let total = 0;
+    for (const r of ranges) {
+      const c = stayCost(roomId, r.start, r.nights);
+      if (!c) return null;
+      total += c.total;
+    }
+    return total;
   };
 
   // What the guest typed, read as dates. The box has always invited a list of
@@ -1089,9 +1108,9 @@ const BookingRequestModal = ({
                         <p className={`text-xs ${theme.surfaceMuted}`}>
                           {group.ranges.map(formatRangeLabel).join(" · ")}
                         </p>
-                        {group.room && getRoomPrice(group.room.id) !== null && (
+                        {group.room && groupCost(group.room.id, group.ranges) !== null && (
                           <p className={`text-xs font-semibold ${theme.textPrimary} mt-1`}>
-                            {t("~${amount} estimated", { amount: getRoomPrice(group.room.id)! * group.totalNights })}
+                            {t("~${amount} estimated", { amount: groupCost(group.room.id, group.ranges)! })}
                           </p>
                         )}
                       </div>
@@ -1195,10 +1214,10 @@ const BookingRequestModal = ({
                           // times all the nights is simply the wrong sum.
                           const roomId = group.roomId ?? rangeRooms[rangeKey(range)] ?? null;
                           if (!roomId) continue;
-                          const price = getRoomPrice(roomId);
-                          if (price === null) continue;
+                          const cost = stayCost(roomId, range.start, range.nights);
+                          if (!cost) continue;
                           hasSomePricing = true;
-                          total += price * range.nights;
+                          total += cost.total;
                         }
                       }
                       if (!hasSomePricing) return null;
@@ -1262,17 +1281,28 @@ const BookingRequestModal = ({
                     );
                   })()}
                   {errors.room && <span className={`${theme.alertText2} text-xs`}>{errors.room.message}</span>}
-                  {watchedRoom && watchedDuration > 0 && getRoomPrice(watchedRoom) !== null && (
-                    <div className={`flex justify-between items-center px-3 py-2 ${theme.tagBg} border ${theme.tagBorder} rounded-xl mt-2`}>
-                      <span className={`text-sm font-semibold ${theme.surfaceText2}`}>{t("Total estimate")}</span>
-                      <span className={`text-sm font-bold ${theme.textPrimary}`}>
-                        ~${getRoomPrice(watchedRoom)! * watchedDuration}
-                        <span className={`font-normal ${theme.surfaceMuted2} ml-1`}>{t("({n}n × ${rate}/night)", { n: watchedDuration, rate: getRoomPrice(watchedRoom)! })}</span>
-                      </span>
-                    </div>
-                  )}
-                  {watchedRoom && watchedDuration > 0 && getRoomPrice(watchedRoom) !== null &&
-                    creditLines(getRoomPrice(watchedRoom)! * watchedDuration)}
+                  {(() => {
+                    if (!watchedRoom || !(watchedDuration > 0) || !watchedDate) return null;
+                    const cost = stayCost(watchedRoom, String(watchedDate).slice(0, 10), watchedDuration);
+                    if (!cost) return null;
+                    const rate = getRoomPrice(watchedRoom);
+                    return (
+                      <>
+                        <div className={`flex justify-between items-center px-3 py-2 ${theme.tagBg} border ${theme.tagBorder} rounded-xl mt-2`}>
+                          <span className={`text-sm font-semibold ${theme.surfaceText2}`}>{t("Total estimate")}</span>
+                          <span className={`text-sm font-bold ${theme.textPrimary}`}>
+                            ~${cost.total}
+                            <span className={`font-normal ${theme.surfaceMuted2} ml-1`}>
+                              {cost.dealNights > 0
+                                ? `🔥 ${t("incl. {n} deal nights", { n: cost.dealNights })}`
+                                : t("({n}n × ${rate}/night)", { n: watchedDuration, rate: rate! })}
+                            </span>
+                          </span>
+                        </div>
+                        {creditLines(cost.total)}
+                      </>
+                    );
+                  })()}
                 </div>
               ))}
 
