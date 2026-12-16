@@ -4,6 +4,7 @@ import { useTiBookTheme } from "../../contexts/TiBookThemeContext";
 import { useTiBookLang } from "../../contexts/TiBookLanguageContext";
 import { fetchMyStatement, GuestStatement } from "../../util/guestStatementOperations";
 import { dollars } from "../../util/guestStatementText";
+import { printInPlace, PRINT_ROOT_ID } from "../../util/printInPlace";
 
 interface YearStatementPanelProps {
   hostId: string;
@@ -74,16 +75,13 @@ const YearStatementPanel = ({ hostId, phone, stayDates }: YearStatementPanelProp
       rows.push(`<tr><td>${esc(t("Credit used"))}${c.note ? ` (${esc(c.note)})` : ""}</td><td>${esc(dollars(-c.amount))}</td></tr>`);
     }
     const title = t("Your bill for {year}", { year: s.year });
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title>
-<style>body{font-family:system-ui,sans-serif;max-width:560px;margin:32px auto;color:#222}td{padding:6px 0;vertical-align:top}td:last-child{text-align:right;white-space:nowrap}table{width:100%;border-collapse:collapse}tfoot td{border-top:1px solid #999;font-weight:700}small{color:#666}</style>
-</head><body><h2>${esc(title)}</h2><p>${esc(s.guestName)}</p><table><tbody>${rows.join("")}</tbody>
-<tfoot><tr><td>${esc(t("Total for {year}", { year: s.year }))}</td><td>${esc(dollars(s.totals.total))}</td></tr>${s.totals.toPay > 0 ? `<tr><td>${esc(t("Still to pay"))}</td><td>${esc(dollars(s.totals.toPay))}</td></tr>` : ""}</tfoot></table></body></html>`;
-    const w = window.open("", "_blank");
-    if (!w) return;
-    w.document.write(html);
-    w.document.close();
-    w.focus();
-    w.print();
+    // Printed in place (util/printInPlace): a new window throws a guest who
+    // installed TiBook out of the app into a blank tab, and nothing prints.
+    const R = `#${PRINT_ROOT_ID}`;
+    const css = `${R}{font-family:system-ui,sans-serif;max-width:560px;margin:32px auto;color:#222}${R} td{padding:6px 0;vertical-align:top}${R} td:last-child{text-align:right;white-space:nowrap}${R} table{width:100%;border-collapse:collapse}${R} tfoot td{border-top:1px solid #999;font-weight:700}${R} small{color:#666}`;
+    const bodyHtml = `<h2>${esc(title)}</h2><p>${esc(s.guestName)}</p><table><tbody>${rows.join("")}</tbody>
+<tfoot><tr><td>${esc(t("Total for {year}", { year: s.year }))}</td><td>${esc(dollars(s.totals.total))}</td></tr>${s.totals.toPay > 0 ? `<tr><td>${esc(t("Still to pay"))}</td><td>${esc(dollars(s.totals.toPay))}</td></tr>` : ""}</tfoot></table>`;
+    printInPlace({ title, css, bodyHtml });
   };
 
   return (

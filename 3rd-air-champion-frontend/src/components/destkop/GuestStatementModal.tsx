@@ -9,6 +9,7 @@ import {
   StatementRow,
 } from "../../util/guestStatementOperations";
 import { composeStatementText, dollars, statementLines } from "../../util/guestStatementText";
+import { printInPlace, PRINT_ROOT_ID } from "../../util/printInPlace";
 
 // A guest's year with the house, for the host to read and send (Money →
 // Guest bills). Alaa texted on 2026-12-16 "Can you send me my bills in
@@ -33,35 +34,28 @@ const THIS_YEAR = new Date().getFullYear();
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-// A page of its own to print or save as a PDF — some guests need a document,
-// not a text, for an employer or a tax return. Built from the same lines as the
-// text, so the two say the same thing.
-const openPrintable = (s: GuestStatement) => {
+// A sheet to print or save as a PDF — some guests need a document, not a
+// text, for an employer or a tax return. Built from the same lines as the
+// text, so the two say the same thing. Printed in place (util/printInPlace):
+// a new window closed TiMag on the host's phone.
+const R = `#${PRINT_ROOT_ID}`;
+const printStatement = (s: GuestStatement) => {
   const rows = statementLines(s)
     .map((l) => `<li>${escapeHtml(l.replace(/^\*\s*/, "").trim())}</li>`)
     .join("");
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(
-    `${s.guestName} — ${s.year} statement`,
-  )}</title><style>
-    body{font-family:system-ui,-apple-system,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#111}
-    h1{font-size:20px;margin:0 0 4px} p{margin:4px 0;color:#444} ul{padding-left:18px;line-height:1.7}
-    .total{font-size:18px;font-weight:700;margin-top:16px;color:#111}
-  </style></head><body>
+  const css = `
+    ${R}{font-family:system-ui,-apple-system,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#111}
+    ${R} h1{font-size:20px;margin:0 0 4px} ${R} p{margin:4px 0;color:#444} ${R} ul{padding-left:18px;line-height:1.7}
+    ${R} .total{font-size:18px;font-weight:700;margin-top:16px;color:#111}`;
+  const bodyHtml = `
     <h1>TT House — statement for ${s.year}</h1>
     <p>${escapeHtml(s.guestName)}</p>
     <p>${s.nights} night${s.nights === 1 ? "" : "s"}</p>
     <ul>${rows || "<li>No stays this year.</li>"}</ul>
     <p class="total">Total for ${s.year}: ${escapeHtml(dollars(s.totals.total))}</p>
     ${s.totals.toPay > 0 ? `<p>Still to pay: ${escapeHtml(dollars(s.totals.toPay))}</p>` : ""}
-    <p style="margin-top:24px">“Your comfort. Our mission.” — TT House's promise to you.</p>
-  </body></html>`;
-  const win = window.open("", "_blank");
-  if (!win) return false;
-  win.document.write(html);
-  win.document.close();
-  win.focus();
-  win.print();
-  return true;
+    <p style="margin-top:24px">“Your comfort. Our mission.” — TT House's promise to you.</p>`;
+  printInPlace({ title: `${s.guestName} — ${s.year} statement`, css, bodyHtml });
 };
 
 const shortDate = (key: string, year: number) => {
@@ -267,7 +261,7 @@ const GuestStatementModal = ({ onClose, senderName }: GuestStatementModalProps) 
                     <button
                       type="button"
                       onClick={() => {
-                        if (!openPrintable(statement)) setNote("The browser blocked the new page. Allow pop-ups for TiMag and try again.");
+                        printStatement(statement);
                       }}
                       className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
                     >
