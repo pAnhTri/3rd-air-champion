@@ -33,7 +33,11 @@ import { keyOf } from "./houseNights";
 // - Charges (util: chargeSchema — cancellation, damage …) count by their own
 //   date; the unpaid ones are still to pay.
 // - A credit the host marked USED in the year came off what the guest paid, so
-//   it comes off the total. A credit not yet used is not money anybody paid.
+//   it comes off the total. A credit not yet used is not money anybody paid, so
+//   it stays out of the total — but it is still the guest's, so it is listed
+//   beside it (unusedCredits), as TiBook shows it beside what they owe. Alaa's
+//   $25 for the move to Chill (2026-12-05) was missing from the 2026 bill
+//   altogether until then (host, 2026-12-16).
 //
 // Dates are yyyy-MM-dd strings by UTC day throughout — never through a local
 // timezone, which moves a night across midnight and so across New Year.
@@ -108,6 +112,8 @@ export interface GuestStatement {
   credits: StatementCredit[];
   /** Only the months with something in them, January first. */
   months: StatementMonth[];
+  /** Credits given by the end of the year and not used yet: owed to the guest, not in the total. */
+  unusedCredits: { givenOn: string; note: string; amount: number }[];
   nights: number;
   totals: {
     /** Every stay's total, held ones included. */
@@ -143,7 +149,7 @@ export interface StatementInput {
   roomNames: Map<string, string>;
   charges: StatementCharge[];
   /** All the guest's credits; the ones used in the year are picked here. */
-  credits: { amount: number; note?: string; used?: boolean; usedOn?: string }[];
+  credits: { amount: number; note?: string; used?: boolean; usedOn?: string; givenOn?: string }[];
 }
 
 const cents = (n: number) => Math.round(n * 100) / 100;
@@ -255,6 +261,13 @@ export const buildGuestStatement = (input: StatementInput): GuestStatement => {
     .map((c) => ({ usedOn: String(c.usedOn), note: String(c.note ?? ""), amount: cents(Number(c.amount)) }))
     .sort((a, b) => a.usedOn.localeCompare(b.usedOn));
 
+  // Not used yet, and given by the year's end: a credit given in a later year
+  // is not this year's to mention.
+  const unusedCredits = input.credits
+    .filter((c) => !c.used && Number(c.amount) > 0 && String(c.givenOn ?? "") <= `${year}-12-31`)
+    .map((c) => ({ givenOn: String(c.givenOn ?? ""), note: String(c.note ?? ""), amount: cents(Number(c.amount)) }))
+    .sort((a, b) => a.givenOn.localeCompare(b.givenOn));
+
   for (const c of charges) {
     const m = monthOf(c.date);
     m.charges += c.amount;
@@ -285,6 +298,7 @@ export const buildGuestStatement = (input: StatementInput): GuestStatement => {
     charges,
     credits,
     months,
+    unusedCredits,
     nights: stays.reduce((n, s) => n + s.nights, 0),
     totals: {
       stays: staysSum,

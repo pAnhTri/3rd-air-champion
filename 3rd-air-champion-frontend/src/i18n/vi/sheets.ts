@@ -252,4 +252,7 @@ export const sheets: Record<string, string> = {
   "Paid in full": "Đã thanh toán đủ",
   "No stays or charges in {year}.": "Năm {year} không có kỳ lưu trú hay khoản phí nào.",
   "Thank you for staying with us.": "Cảm ơn bạn đã ở cùng chúng tôi.",
+  // The yearly bill at the end of the year (statementSheet).
+  "Credit not used yet": "Tín dụng chưa dùng",
+  "As of {date}. A stay booked after this date isn't on this statement.": "Tính đến {date}. Kỳ lưu trú đặt sau ngày này không có trong bảng kê này.",
 };

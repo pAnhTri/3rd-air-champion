@@ -257,4 +257,7 @@ export const sheets: Record<string, string> = {
   "Paid in full": "Pagado en su totalidad",
   "No stays or charges in {year}.": "Sin estancias ni cargos en {year}.",
   "Thank you for staying with us.": "Gracias por quedarte con nosotros.",
+  // The yearly bill at the end of the year (statementSheet).
+  "Credit not used yet": "Crédito aún sin usar",
+  "As of {date}. A stay booked after this date isn't on this statement.": "Al {date}. Una estadía reservada después de esta fecha no aparece en este estado de cuenta.",
 };

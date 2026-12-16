@@ -77,6 +77,38 @@ describe("the yearly bill sheet", () => {
   });
 });
 
+// Year-end (host, 2026-12-16, on Alaa's bill): a credit not used yet was
+// missing, and a bill downloaded mid-December said nothing of the stays that
+// could still be booked before New Year.
+describe("the yearly bill at the end of the year", () => {
+  const withCredit = { ...alaa, unusedCredits: [{ givenOn: "2026-12-05", note: "Moved to Chill", amount: 25 }] };
+
+  it("names a credit not used yet under the total, without taking it off", () => {
+    const html = statementSheetHtml(withCredit, { issued: new Date(2026, 11, 16) });
+    expect(html).toContain("Credit not used yet");
+    expect(html).toContain("Moved to Chill");
+    expect(html).toContain("$25</span></div></div>");
+    expect(html).toContain("$575");
+    const text = composeStatementText(withCredit, "Anh-Tuan", false, new Date(2026, 11, 16));
+    expect(text).toContain("Total for 2026 = $575");
+    expect(text).toContain("Credit not used yet = $25 (Moved to Chill)");
+  });
+
+  it("says what day it counts to while the year is still running", () => {
+    const html = statementSheetHtml(alaa, { issued: new Date(2026, 11, 16) });
+    expect(html).toContain("As of Dec 16, 2026. A stay booked after this date isn&#39;t on this statement.");
+    expect(composeStatementText(alaa, "Anh-Tuan", false, new Date(2026, 11, 16))).toContain(
+      "As of Dec 16, 2026. A stay booked after today isn't included.",
+    );
+  });
+
+  it("says nothing of the kind once the year is over", () => {
+    const html = statementSheetHtml(alaa, { issued: new Date(2027, 0, 2) });
+    expect(html).not.toContain("As of");
+    expect(composeStatementText(alaa, "Anh-Tuan", false, new Date(2027, 0, 2))).not.toContain("As of");
+  });
+});
+
 describe("the yearly bill as a text", () => {
   it("is a line per month, not a line per stay", () => {
     const text = composeStatementText(alaa, "Anh-Tuan");
@@ -110,6 +142,10 @@ describe("the yearly bill sheet in a guest's language", () => {
   statementSheetHtml(withFee, { everyStay: true, t: record });
   statementSheetHtml({ ...alaa, totals: { ...alaa.totals, toPay: 0 } }, { t: record });
   statementSheetHtml({ ...alaa, stays: [], charges: [], credits: [], months: [] }, { t: record });
+  statementSheetHtml(
+    { ...alaa, unusedCredits: [{ givenOn: "2026-12-05", note: "", amount: 25 }] },
+    { t: record, issued: new Date(2026, 11, 16) },
+  );
 
   it.each([["de", DE], ["es", ES], ["ko", KO], ["vi", VI], ["zh", ZH]] as const)("has every line of it in %s", (_, dict) => {
     expect([...said].filter((en) => !(en in dict))).toEqual([]);

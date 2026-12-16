@@ -38,6 +38,8 @@ export interface GuestStatement {
   credits: { usedOn: string; note: string; amount: number }[];
   /** Missing only from a server older than the monthly bill. */
   months?: StatementMonth[];
+  /** Credits the guest has not used yet: theirs, but not in the total. Missing from an older server. */
+  unusedCredits?: { givenOn: string; note: string; amount: number }[];
   nights: number;
   totals: { stays: number; charges: number; credits: number; total: number; toPay: number };
 }

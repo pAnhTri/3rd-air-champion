@@ -245,4 +245,7 @@ export const sheets: Record<string, string> = {
   "Paid in full": "已全部付清",
   "No stays or charges in {year}.": "{year}年没有入住或费用记录。",
   "Thank you for staying with us.": "感谢您的入住。",
+  // The yearly bill at the end of the year (statementSheet).
+  "Credit not used yet": "尚未使用的抵扣额",
+  "As of {date}. A stay booked after this date isn't on this statement.": "截至{date}。此日期之后预订的住宿不包含在本账单中。",
 };
