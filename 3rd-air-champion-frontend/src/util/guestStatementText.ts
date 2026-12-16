@@ -71,7 +71,26 @@ export const monthLine = (m: StatementMonth): string => {
 export const billLines = (s: GuestStatement, everyStay = false): string[] =>
   everyStay || !s.months ? statementLines(s) : s.months.map(monthLine);
 
-export const composeStatementText = (s: GuestStatement, senderName?: string, everyStay = false): string => {
+// Credit the guest has not used yet: named under the total, not taken off it
+// (see statementSheet).
+const openCreditLines = (s: GuestStatement): string[] =>
+  (s.unusedCredits ?? [])
+    .filter((c) => c.amount > 0)
+    .map((c) => `Credit not used yet = ${dollars(c.amount)}${c.note ? ` (${c.note})` : ""}`);
+
+// Sent before the year is out, the total is what was booked that day; a stay
+// booked later would make it out of date (host, 2026-12-16).
+const asOfLines = (s: GuestStatement, issued: Date): string[] =>
+  format(issued, "yyyy-MM-dd") <= `${s.year}-12-31`
+    ? ["", `As of ${format(issued, "MMM d, yyyy")}. A stay booked after today isn't included.`]
+    : [];
+
+export const composeStatementText = (
+  s: GuestStatement,
+  senderName?: string,
+  everyStay = false,
+  issued: Date = new Date(),
+): string => {
   const first = s.guestName.trim().split(/\s+/)[0] ?? "";
   const lines = billLines(s, everyStay);
   const body =
@@ -84,6 +103,8 @@ export const composeStatementText = (s: GuestStatement, senderName?: string, eve
           "",
           `Total for ${s.year} = ${dollars(s.totals.total)}`,
           ...(s.totals.toPay > 0 ? [`Still to pay = ${dollars(s.totals.toPay)}`] : []),
+          ...openCreditLines(s),
+          ...asOfLines(s, issued),
         ].join("\n");
   return `${first ? `Hi ${first},\n` : ""}${body}\n\n${guestSignoff(senderName)}`;
 };

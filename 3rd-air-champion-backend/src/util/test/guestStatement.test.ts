@@ -173,6 +173,40 @@ describe("a guest's yearly statement", () => {
     expect(s.totals).toMatchObject({ stays: 160, credits: 25, total: 135 });
   });
 
+  // An unused credit is the guest's, so the bill names it — but beside the
+  // total, never in it: nobody has paid with it yet (host, 2026-12-16: Alaa's
+  // "$25 credit not on bill").
+  it("lists a credit not used yet beside the total, never in it", () => {
+    const s = build(2026, days(stay("2026-12-01", [80, 80])), {
+      credits: [
+        { amount: 25, note: "Moved to Chill", used: false, usedOn: "", givenOn: "2026-12-05" },
+        { amount: 10, note: "Given next year", used: false, usedOn: "", givenOn: "2027-01-03" },
+        { amount: 15, note: "Already used", used: true, usedOn: "2026-11-01", givenOn: "2026-10-01" },
+      ],
+    });
+    expect(s.unusedCredits).toEqual([{ givenOn: "2026-12-05", note: "Moved to Chill", amount: 25 }]);
+    expect(s.totals).toMatchObject({ stays: 160, credits: 15, total: 145 });
+  });
+
+  // The night of Dec 31 is the old year's: a night belongs to the date it
+  // starts on, whatever morning the guest leaves (host, 2026-12-16).
+  it("bills the night of Dec 31 to the year it starts in", () => {
+    const d = days(stay("2026-12-31", [70], { fees: [{ label: "Cleaning", amount: 20 }] }));
+    const old = build(2026, d);
+    expect(old.stays[0]).toMatchObject({ start: "2026-12-31", checkout: "2027-01-01", nights: 1, stayNights: 1, total: 90 });
+    expect(old.months).toEqual([expect.objectContaining({ month: "2026-12", nights: 1, total: 90 })]);
+    expect(build(2027, d).stays).toEqual([]);
+  });
+
+  it("bills Dec 31 to one year and Jan 1 to the next, fees with Dec 31", () => {
+    const d = days(stay("2026-12-31", [70, 60], { fees: [{ label: "Cleaning", amount: 20 }] }));
+    const old = build(2026, d);
+    const next = build(2027, d);
+    expect(old.stays[0]).toMatchObject({ nights: 1, stayNights: 2, nightsAmount: 70, total: 90 });
+    expect(next.stays[0]).toMatchObject({ nights: 1, stayNights: 2, nightsAmount: 60, fees: [], total: 60, start: "2026-12-31" });
+    expect(next.months).toEqual([expect.objectContaining({ month: "2027-01", nights: 1, total: 60 })]);
+  });
+
   it("is empty for a year with nothing in it", () => {
     const s = build(2024, days(stay("2026-03-01", [80])));
     expect(s.stays).toEqual([]);

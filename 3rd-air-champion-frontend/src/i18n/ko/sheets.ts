@@ -246,4 +246,7 @@ export const sheets: Record<string, string> = {
   "Paid in full": "결제 완료",
   "No stays or charges in {year}.": "{year}년에는 숙박이나 요금 내역이 없습니다.",
   "Thank you for staying with us.": "저희 숙소에 머물러 주셔서 감사합니다.",
+  // The yearly bill at the end of the year (statementSheet).
+  "Credit not used yet": "아직 사용하지 않은 크레딧",
+  "As of {date}. A stay booked after this date isn't on this statement.": "{date} 기준이에요. 이 날짜 이후에 예약한 숙박은 이 명세서에 없어요.",
 };

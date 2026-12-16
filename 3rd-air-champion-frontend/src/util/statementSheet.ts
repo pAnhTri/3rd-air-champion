@@ -70,6 +70,9 @@ ${S} .sums{margin:18px 0 0 auto;width:280px;max-width:100%}
 ${S} .sums div{display:flex;justify-content:space-between;padding:4px 0}
 ${S} .sums .grand{margin-top:6px;padding:10px 12px;border-radius:10px;background:#047857;color:#fff;font-size:16px;font-weight:800}
 ${S} .sums .due{margin-top:6px;padding:6px 12px;border-radius:10px;background:#fef3c7;color:#92400e;font-weight:700}
+${S} .sums .open{margin-top:6px;padding:6px 12px;border-radius:10px;border:1px dashed #a7f3d0;color:#047857;font-weight:600}
+${S} .sums .open .dim{display:block;font-weight:400}
+${S} .asof{margin:-6px 0 14px;font-size:11px;color:#6b7280}
 ${S} .sums .paid{margin-top:6px;padding:6px 12px;border-radius:10px;background:#ecfdf5;color:#047857;font-weight:700}
 ${S} td.mo{font-weight:700;color:#111827}
 ${S} .detail{margin-top:26px;padding-top:4px;border-top:1px dashed #d1d5db}
@@ -172,7 +175,23 @@ export const statementSheetHtml = (
         ? ""
         : `<div class="paid"><span>${tx("Paid in full")}</span><span>✓</span></div>`;
 
-  const grand = `<div class="sums">${subLines}<div class="grand"><span>${tx("Total for {year}", { year: y })}</span><span>${esc(dollars(tot.total))}</span></div>${status}</div>`;
+  // A credit not used yet is the guest's, so the bill names it — beside the
+  // total, not in it, since nobody has paid with it (host, 2026-12-16: Alaa's
+  // "$25 credit not on bill").
+  const open = (s.unusedCredits ?? []).filter((c) => c.amount > 0);
+  const openSum = open.reduce((sum, c) => sum + c.amount, 0);
+  const openLine = open.length
+    ? `<div class="open"><span>${tx("Credit not used yet")}${open.some((c) => c.note) ? `<span class="dim">${esc(open.map((c) => c.note).filter(Boolean).join(" · "))}</span>` : ""}</span><span>${esc(dollars(Math.round(openSum * 100) / 100))}</span></div>`
+    : "";
+  const grand = `<div class="sums">${subLines}<div class="grand"><span>${tx("Total for {year}", { year: y })}</span><span>${esc(dollars(tot.total))}</span></div>${status}${openLine}</div>`;
+  // A bill issued before the year is out counts what was booked that day,
+  // nights still to come included. A stay booked after it is not on it, so the
+  // sheet says when it was true (host, 2026-12-16: "Dec 17–31 stay makes
+  // downloaded total stale").
+  const asOf =
+    format(issued, "yyyy-MM-dd") <= `${y}-12-31`
+      ? `<div class="asof">${tx("As of {date}. A stay booked after this date isn't on this statement.", { date: fmt(issued, "MMM d, yyyy") })}</div>`
+      : "";
   const period = `${fmt(new Date(y, 0, 1), "MMM d")} – ${fmt(new Date(y, 11, 31), "MMM d, yyyy")}`;
   const th = (en: string, right = false) => `<th${right ? ` class="n"` : ""}>${tx(en)}</th>`;
 
@@ -181,6 +200,7 @@ export const statementSheetHtml = (
 <div class="doc"><b>${tx("Statement {year}", { year: y })}</b><span>${tx("Issued {date}", { date: fmt(issued, "MMM d, yyyy") })}</span></div></div>
 <div class="meta"><div><div class="k">${tx("Billed to")}</div><div class="v">${esc(s.guestName)}</div></div>
 <div class="r"><div class="k">${tx("Period")}</div><div class="v">${esc(period)}</div></div></div>
+${asOf}
 <div class="tiles"><div class="tile"><div class="k">${tx("Stays")}</div><div class="v">${s.stays.length}</div></div>
 <div class="tile"><div class="k">${tx("Nights")}</div><div class="v">${s.nights}</div></div>
 <div class="tile total"><div class="k">${tx("Total")}</div><div class="v">${esc(dollars(tot.total))}</div></div></div>
