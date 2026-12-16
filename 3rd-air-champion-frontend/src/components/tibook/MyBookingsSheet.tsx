@@ -14,7 +14,7 @@ import GuestLoyaltyBanner from "./GuestLoyaltyBanner";
 import AirbnbWelcome, { AirbnbWelcomeFound, fetchAirbnbWelcome } from "./AirbnbWelcome";
 import { useTiBookLang } from "../../contexts/TiBookLanguageContext";
 import StayChangePanel from "./StayChangePanel";
-import YearStatementPanel from "./YearStatementPanel";
+import YearBillModal from "./YearBillModal";
 import { fetchGuestStayChanges, withdrawStayChange, StayChangeRequest } from "../../util/stayChangeOperations";
 
 export interface GuestBooking {
@@ -162,6 +162,10 @@ const MyBookingsSheet = ({ hostId, calendarId, doorCode, airbnbAddress, initialP
   const [phone, setPhone] = useState(initialPhone);
   const [loading, setLoading] = useState(false);
   const [bookings, setBookings] = useState<GuestBooking[] | null>(null);
+  // The yearly bill pops up in its own window (YearBillModal) rather than
+  // folding in under the stays: this sheet "is already overcrowded" (host,
+  // 2026-12-16).
+  const [billOpen, setBillOpen] = useState(false);
   const [guestPricing, setGuestPricing] = useState<Map<string, number>>(new Map());
   const [guestDiscount, setGuestDiscount] = useState(0);
   const [guestCredit, setGuestCredit] = useState({ left: 0, note: "" });
@@ -675,7 +679,23 @@ const MyBookingsSheet = ({ hostId, calendarId, doorCode, airbnbAddress, initialP
         {/* Header */}
         <div className={`flex items-center justify-between px-4 py-3 border-b ${theme.surfaceBorder}`}>
           <span className={`text-sm font-bold ${theme.textPrimary}`}>{t("Your Bookings")}</span>
-          <button type="button" onClick={onClose} className={`${theme.surfaceMuted2} ${theme.mutedHover} text-xl leading-none`}>×</button>
+          <div className="flex items-center gap-3">
+            {/* Only once the guest is known: the bill is looked up by the same
+                phone number their stays were. */}
+            {bookings !== null && bookings.length > 0 && phone.trim() && (
+              <button
+                type="button"
+                onClick={() => setBillOpen(true)}
+                className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${theme.tagBorder} ${theme.tagBg} ${theme.textPrimary}`}
+              >
+                <svg className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 14h6m-6-4h6M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2V3z" />
+                </svg>
+                {t("Bill")}
+              </button>
+            )}
+            <button type="button" onClick={onClose} className={`${theme.surfaceMuted2} ${theme.mutedHover} text-xl leading-none`}>×</button>
+          </div>
         </div>
 
         {/* Phone search (before recognition) / slim recognized bar (after) — one grid row either way */}
@@ -793,10 +813,8 @@ const MyBookingsSheet = ({ hostId, calendarId, doorCode, airbnbAddress, initialP
             </>
           )}
 
-          {/* A guest's bill for a year: their stays, anything else charged and
-              the total, so they can read it themselves rather than wait for a text. */}
-          {bookings !== null && bookings.length > 0 && phone.trim() && (
-            <YearStatementPanel hostId={hostId} phone={phone} stayDates={bookings.map(dateKey)} />
+          {billOpen && bookings !== null && (
+            <YearBillModal hostId={hostId} phone={phone} stayDates={bookings.map(dateKey)} onClose={() => setBillOpen(false)} />
           )}
 
           {bookings !== null && houseRules?.trim() && (

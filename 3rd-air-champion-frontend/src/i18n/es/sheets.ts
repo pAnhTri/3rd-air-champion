@@ -231,6 +231,7 @@ export const sheets: Record<string, string> = {
   "Print or save as PDF": "Imprimir o guardar como PDF",
   "Your bill for {year}": "Tu cuenta de {year}",
   // The yearly statement sheet, shared with TiMag (util/statementSheet).
+  "Bill": "Factura",
   "Short stays · Silicon Valley": "Estancias cortas · Silicon Valley",
   "Statement {year}": "Estado de cuenta {year}",
   "Issued {date}": "Emitido el {date}",

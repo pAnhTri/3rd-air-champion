@@ -226,6 +226,7 @@ export const sheets: Record<string, string> = {
   "Print or save as PDF": "In hoặc lưu thành PDF",
   "Your bill for {year}": "Hóa đơn năm {year} của bạn",
   // The yearly statement sheet, shared with TiMag (util/statementSheet).
+  "Bill": "Hóa đơn",
   "Short stays · Silicon Valley": "Lưu trú ngắn ngày · Silicon Valley",
   "Statement {year}": "Bảng kê năm {year}",
   "Issued {date}": "Ngày lập {date}",
