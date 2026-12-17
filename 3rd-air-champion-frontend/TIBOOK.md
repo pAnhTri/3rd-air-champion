@@ -442,14 +442,76 @@ writes:
   CloudFront change; `deploy.mjs` uploads it as HTML, uncached.
 - `/robots.txt` and `/sitemap.xml`.
 
-**The address** is `TIBOOK_ORIGIN` in `tibookForAgents.ts`:
+**The address** is `TIBOOK_ORIGIN` in `src/util/tibookSite.ts`, the one place
+it is set for the frontend build and the backend (which gets the file through
+`scripts/sync-cleaning-rule.js`). Today it is
 `https://d1f5i4gx320d8t.cloudfront.net`, the link Meta's Muse was given.
-`TIBOOK_PUBLIC_ORIGIN=https://<domain> npm run build` overrides it (a custom
-domain later); a `.example` address makes the build warn. The connector address is
-that origin plus `/api/assistant/mcp`; assistants accept only HTTPS on a real
-domain, so the site must pass a POST to `/api/assistant/mcp` through to the
-backend. A GET on the connector without `Accept: text/event-stream` explains
-what it is instead of answering 405.
+`TIBOOK_PUBLIC_ORIGIN=https://<domain>` overrides it in a build or in the
+backend's `.env`; a `.example` address makes the build warn. The connector
+address is that origin plus `/api/assistant/mcp`; assistants accept only HTTPS
+on a real domain, so the site must pass a POST to `/api/assistant/mcp` through
+to the backend. A GET on the connector without `Accept: text/event-stream`
+explains what it is instead of answering 405.
+
+### Findable and comparable like a listing
+
+Anh-Tuan, 2026-12-17: a guest asking their assistant for a room at TT House
+found the Airbnb listing, not TiBook. The CloudFront address says nothing
+about the house, `/book` is an app, and there was no page about a room for a
+search engine or an assistant to find. So:
+
+- **Room pages.** `/rooms` (every room, to compare) and `/rooms/<room>`
+  (`king`, `chill`, …), server-rendered by the backend
+  (`route/roomPagesRoute.ts`) from the frontend's `util/tibookRoomPage.ts`.
+  Photos, beds, bathroom, amenities, the live price range, the cancellation
+  terms with a real date, schema.org `HotelRoom` + `LodgingBusiness` + `Offer`
+  data, and links to the connector and the API. `?lang=de|zh|ko|es|vi` for
+  TiBook's languages (the address picks the language, never Accept-Language);
+  `?check_in=&check_out=` answers dates from the calendar (no index, no cache).
+  Served by the backend, not built at deploy, because the price and the
+  cancellation days are the host's to change in TiMag. The service worker
+  leaves `/rooms` alone (`navigateFallbackDenylist` in `vite.config.ts`).
+- **Public API.** `/api/public/v1` (`route/publicApiRoute.ts`), JSON with an
+  OpenAPI description at `/api/public/v1/openapi.json`, open to any web origin.
+  It runs the connector's own actions (`runAction` and the `*Action` functions
+  in `assistantRoute.ts`), so the two can never answer differently: same
+  limits, same availability, same two-step booking request.
+- **The deadline as a date.** `cancellationDeadlines` in
+  `util/cancellationPolicy.ts` counts back from check-in the way `refundTier`
+  does. The booking screen, the room pages, the connector, the API and the
+  read-back all print the date ("Free cancellation until the end of Sun, Jan
+  24, 2027 (Pacific time)"); the API and connector also give
+  `full_refund_until_time` with its offset (`util/stayTerms.ts`).
+- `sitemap.xml` lists `/book`, `/rooms` and every room page in six languages,
+  with hreflang alternates; `robots.txt` allows them and the public API.
+
+**CloudFront has to send `/rooms` and `/rooms/*` to the backend**, as it sends
+`/api/*`, or the room pages are S3's 404. Add those behaviors before deploying
+the frontend whose sitemap names them.
+
+**A domain of its own** (Anh-Tuan's to do; nothing here buys or points one):
+
+1. Buy the domain.
+2. In AWS Certificate Manager, **in us-east-1** (CloudFront only uses
+   certificates from there), request a public certificate for the domain (and
+   `www.` if wanted), DNS validation. Add the CNAME it shows at the domain's
+   DNS host and wait for "Issued".
+3. In the CloudFront distribution (`d1f5i4gx320d8t.cloudfront.net`): add the
+   domain under Alternate domain names and pick that certificate.
+4. At the DNS host: the domain as an ALIAS/ANAME (or a CNAME for `www.`) to
+   `d1f5i4gx320d8t.cloudfront.net`. On Route 53, an A + AAAA alias record.
+5. CloudFront behaviors `/rooms` and `/rooms/*`: the backend origin, the same
+   origin request policy as `/api/*`, caching disabled, GET/HEAD.
+6. Set `TIBOOK_ORIGIN` in `src/util/tibookSite.ts` to `https://<domain>`, run
+   `npm run build` in the backend (it copies the file), and deploy both apps.
+7. Add `https://<domain>` to the backend's `CLIENT_ORIGIN` so TiBook's own
+   calls from the new address pass CORS. Restart the backend.
+8. In Google Search Console, add the domain as a property (DNS TXT record),
+   then submit `https://<domain>/sitemap.xml` under Sitemaps. Bing Webmaster
+   Tools can import it from Search Console.
+
+The old CloudFront address keeps working; every page names the domain as its
+canonical address, so search engines count one site, not two.
 
 The room names in `tibookForAgents.ts` are a copy (the live ones are in the
 database and can be renamed). Rename a room there too.

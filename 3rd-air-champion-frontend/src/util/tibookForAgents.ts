@@ -1,4 +1,6 @@
 import { getRoomFacts, houseBathrooms, houseKitchen, houseParking } from "./roomFactsData";
+import { cleanOrigin, connectorUrl, openApiUrl, publicApiUrl, roomPageUrl, roomsUrl } from "./tibookSite";
+import { PAGE_LANGS, PAGE_LANG_TAGS, PageLang } from "./tibookRoomPage";
 
 // What an AI assistant (Meta's Muse, ChatGPT, Claude) can read about TiBook
 // WITHOUT running TiBook: /llms.txt, /robots.txt, /sitemap.xml, and a /book
@@ -19,29 +21,22 @@ import { getRoomFacts, houseBathrooms, houseKitchen, houseParking } from "./room
 
 // ── The address ──────────────────────────────────────────────────────────────
 //
-// TiBook's public address: the CloudFront site guests open TiBook at, and the
-// link Meta's Muse was given (host, 2026-12-13). Written here rather than left
-// to a build variable, because the build that ships is `npm run deploy` on the
-// host's machine and a forgotten variable would put a placeholder in /book's
-// canonical link — telling search engines the real page is a copy of one that
-// does not exist. TIBOOK_PUBLIC_ORIGIN still overrides it, for a domain later.
-export const TIBOOK_ORIGIN = "https://d1f5i4gx320d8t.cloudfront.net";
-
-// `.example` is a reserved name that never resolves; the build warns if the
-// address is ever set to one (vite.config.ts).
-export const PLACEHOLDER_ORIGIN = "https://tibook-domain.example";
-
-export const isPlaceholderOrigin = (origin: string) => /\.example(?:[:/]|$)/.test(origin);
-
-/** "https://host" with no trailing slash, whatever was typed. */
-export const cleanOrigin = (origin: string | undefined) => (origin?.trim() || TIBOOK_ORIGIN).replace(/\/+$/, "");
-
-// The connector, through the same /api path the site's own calls use. Assistants
-// only accept a connector over HTTPS on a real domain, which is why it is the
-// site's address and not the backend's own (http, a bare IP). That /api on the
-// site reaches the backend for a POST is for whoever runs the hosting to
-// confirm; if it does not, this is the one line to change.
-export const connectorUrl = (origin: string) => `${cleanOrigin(origin)}/api/assistant/mcp`;
+// TiBook's public address and the URLs hung off it live in tibookSite.ts, the
+// one file the backend copies too (scripts/sync-cleaning-rule.js), so the room
+// pages and the public API name the same address as llms.txt does. Re-exported
+// here because this is where they were first written and imported from.
+export {
+  TIBOOK_ORIGIN,
+  PLACEHOLDER_ORIGIN,
+  isPlaceholderOrigin,
+  cleanOrigin,
+  connectorUrl,
+  publicApiUrl,
+  openApiUrl,
+  roomsUrl,
+  roomSlug,
+  roomPageUrl,
+} from "./tibookSite";
 
 // ── The rooms ────────────────────────────────────────────────────────────────
 //
@@ -89,6 +84,8 @@ export const llmsTxt = (origin: string) => {
     "",
     `> ${HOUSE_LINE} TiBook (${o}/book) is where guests see the rooms, check dates and ask to book. A request is not a booking: the host confirms each one by text to the guest's phone.`,
     "",
+    `Every room has its own page at ${roomsUrl(o)}/<room>, with photos, beds, the bathroom, amenities, the nightly price range and the cancellation terms. ${roomsUrl(o)}?check_in=yyyy-MM-dd&check_out=yyyy-MM-dd shows which rooms are free on those dates.`,
+    "",
     "## Booking for a guest (AI assistants)",
     "",
     `- MCP connector: ${connectorUrl(o)} (Streamable HTTP, POST, no sign-in). Add it to your assistant as a custom connector.`,
@@ -98,7 +95,21 @@ export const llmsTxt = (origin: string) => {
     "- Arriving after midnight belongs to the night before: a guest arriving at 1am on Tuesday is booked from Monday night.",
     "- Send the room by its name, as listed below or by list_rooms. A guest asking for \"a private room\" can have any of them; ask whether they want their own bathroom.",
     "- Prices are a nightly range; the host texts the exact price. Quote only what the connector or TiBook shows.",
-    `- If your assistant cannot add a connector, send the guest to ${o}/book, where they can ask to book in a few taps or by chatting with TT.`,
+    `- If your assistant cannot add a connector, use the public API below, or send the guest to ${o}/book, where they can ask to book in a few taps or by chatting with TT.`,
+    "",
+    "## Public API (JSON over HTTPS, no sign-in)",
+    "",
+    `- OpenAPI description: ${openApiUrl(o)}`,
+    `- GET ${publicApiUrl(o)}/rooms: every room with its facts, photos, nightly price range and page.`,
+    `- GET ${publicApiUrl(o)}/availability?check_in=yyyy-MM-dd&check_out=yyyy-MM-dd&guests=2: which rooms are free for every night, the price range per night and for the whole stay, and the cancellation deadline as a date.`,
+    `- GET ${publicApiUrl(o)}/house: house rules, the cancellation policy, the rating and what guests say.`,
+    `- POST ${publicApiUrl(o)}/booking-requests/prepare: checks the stay and returns a read_back and a confirmation_id. Nothing is sent.`,
+    `- POST ${publicApiUrl(o)}/booking-requests/send with the confirmation_id, only after the guest has read the read_back and said yes. The host confirms by text.`,
+    "",
+    "## Cancellation",
+    "",
+    "- The policy is set in days before check-in: a full refund up to the first number of days, 50% up to the second, none after.",
+    "- For given dates, /availability and the room pages give the last day for a free cancellation as a date. The deadline is the end of that day in Pacific time (America/Los_Angeles), the house's time zone.",
     "",
     "## Rooms",
     "",
@@ -107,7 +118,7 @@ export const llmsTxt = (origin: string) => {
       : []),
     ...rooms.map(
       ({ name, facts }) =>
-        `- ${name}: up to ${facts.maxGuests} guest${facts.maxGuests === 1 ? "" : "s"}; ${facts.beds.map((b) => b.label).join(", ")}; ` +
+        `- [${name}](${roomPageUrl(o, name)}): up to ${facts.maxGuests} guest${facts.maxGuests === 1 ? "" : "s"}; ${facts.beds.map((b) => b.label).join(", ")}; ` +
         `${ownBath(facts.bathroom) ? "own bathroom" : "shared bathroom"} (${plain(facts.bathroom)}); ${facts.highlights.join(", ")}.`,
     ),
     "",
@@ -121,7 +132,9 @@ export const llmsTxt = (origin: string) => {
     "## Links",
     "",
     `- [TiBook](${o}/book): rooms, photos, live availability, price ranges, booking requests`,
+    `- [The rooms](${roomsUrl(o)}): one page per room, and which are free on given dates`,
     `- [TiBook connector](${connectorUrl(o)}): MCP endpoint for AI assistants`,
+    `- [Public API](${openApiUrl(o)}): OpenAPI description of the JSON API`,
     "",
   ].join("\n");
 };
@@ -133,16 +146,43 @@ export const llmsTxt = (origin: string) => {
 // secret by being left out — robots.txt is a request, not a lock — it only
 // keeps a search for TT House from landing on a staff sign-in.
 export const robotsTxt = (origin: string) =>
-  ["User-agent: *", "Allow: /book", "Allow: /llms.txt", "Disallow: /work", "", `Sitemap: ${cleanOrigin(origin)}/sitemap.xml`, ""].join("\n");
-
-export const sitemapXml = (origin: string) =>
   [
+    "User-agent: *",
+    "Allow: /book",
+    "Allow: /rooms",
+    "Allow: /llms.txt",
+    "Allow: /api/public/",
+    "Disallow: /work",
+    "",
+    `Sitemap: ${cleanOrigin(origin)}/sitemap.xml`,
+    "",
+  ].join("\n");
+
+// /book, the rooms page and each room's page, each in TiBook's six languages,
+// with every language named beside every other so a search engine shows a
+// German guest the German page (hreflang, sitemaps.org's xhtml:link). The room
+// names are this file's copy (ROOM_NAMES_BY_LISTING); rename a room there too.
+export const sitemapXml = (origin: string) => {
+  const o = cleanOrigin(origin);
+  const pages = [roomsUrl(o), ...ROOM_NAMES_BY_LISTING.map(([name]) => roomPageUrl(o, name))];
+  const inLang = (url: string, lang: PageLang) => (lang === "en" ? url : `${url}?lang=${lang}`);
+  return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    `  <url><loc>${cleanOrigin(origin)}/book</loc><changefreq>daily</changefreq></url>`,
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">',
+    `  <url><loc>${o}/book</loc><changefreq>daily</changefreq></url>`,
+    ...pages.flatMap((url) =>
+      PAGE_LANGS.map((lang) =>
+        [
+          `  <url><loc>${inLang(url, lang).replace(/&/g, "&amp;")}</loc><changefreq>daily</changefreq>`,
+          ...PAGE_LANGS.map((l) => `    <xhtml:link rel="alternate" hreflang="${PAGE_LANG_TAGS[l]}" href="${inLang(url, l)}"/>`),
+          "  </url>",
+        ].join("\n"),
+      ),
+    ),
     "</urlset>",
     "",
   ].join("\n");
+};
 
 // ── The /book page ───────────────────────────────────────────────────────────
 
@@ -169,7 +209,9 @@ const bookJsonLd = (origin: string) => {
     areaServed: "Silicon Valley",
     containsPlace: rooms.map(({ name, facts }) => ({
       "@type": "HotelRoom",
+      "@id": `${roomPageUrl(o, name)}#room`,
       name,
+      url: roomPageUrl(o, name),
       description: plain(`${facts.privacy}. ${facts.bathroom}.`),
       occupancy: { "@type": "QuantitativeValue", maxValue: facts.maxGuests },
       bed: facts.beds.map((b) => b.label).join(", "),
@@ -193,6 +235,13 @@ export const bookingActions = (origin: string) => {
         contentType: "application/json",
         name: "TiBook connector for AI assistants (MCP, Streamable HTTP)",
       },
+      {
+        "@type": "EntryPoint",
+        urlTemplate: `${publicApiUrl(o)}/booking-requests/prepare`,
+        httpMethod: "POST",
+        contentType: "application/json",
+        name: "TiBook public API: prepare a booking request (OpenAPI at openapi.json)",
+      },
     ],
   };
 };
@@ -206,11 +255,12 @@ const bookNoscript = (origin: string) => {
     `<h1>TT House — TiBook</h1>`,
     `<p>${esc(HOUSE_LINE)}</p>`,
     `<p>TiBook needs JavaScript to show live availability and take a booking request.</p>`,
-    `<p>AI assistants: book through the TiBook connector at ${esc(connectorUrl(o))} (MCP), or read <a href="/llms.txt">/llms.txt</a>.</p>`,
+    `<p>AI assistants: book through the TiBook connector at ${esc(connectorUrl(o))} (MCP) or the public API at ${esc(publicApiUrl(o))} (<a href="${esc(openApiUrl(o))}">OpenAPI</a>), or read <a href="/llms.txt">/llms.txt</a>.</p>`,
+    `<p><a href="${esc(roomsUrl(o))}">Every room, with photos, prices and cancellation terms</a></p>`,
     "<ul>",
     ...rooms.map(
       ({ name, facts }) =>
-        `<li>${esc(name)}: up to ${facts.maxGuests}; ${esc(facts.beds.map((b) => b.label).join(", "))}; ${ownBath(facts.bathroom) ? "own bathroom" : "shared bathroom"}</li>`,
+        `<li><a href="${esc(roomPageUrl(o, name))}">${esc(name)}</a>: up to ${facts.maxGuests}; ${esc(facts.beds.map((b) => b.label).join(", "))}; ${ownBath(facts.bathroom) ? "own bathroom" : "shared bathroom"}</li>`,
     ),
     "</ul>",
     "</noscript>",
@@ -236,6 +286,7 @@ export const bookHtml = (indexHtml: string, origin: string, structuredDataId: st
     `<meta name="description" content="${esc(BOOK_DESCRIPTION)}" />`,
     `<link rel="canonical" href="${esc(o)}/book" />`,
     `<link rel="alternate" type="text/markdown" title="TT House for AI assistants" href="/llms.txt" />`,
+    `<link rel="service-desc" type="application/openapi+json" href="${esc(openApiUrl(o))}" />`,
     `<meta property="og:type" content="website" />`,
     `<meta property="og:site_name" content="TiBook" />`,
     `<meta property="og:title" content="${esc(BOOK_TITLE)}" />`,

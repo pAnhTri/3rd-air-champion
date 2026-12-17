@@ -74,6 +74,10 @@ These are not obvious from the code and getting them wrong costs real money.
   day.** A guest saying "1am Tuesday" usually means the Monday night booking.
   This one has already cost the house a room.
 - **Fees are per STAY but stored on every night.** Count them once.
+- **TiBook's public address is set in one place**, `TIBOOK_ORIGIN` in the
+  frontend's `src/util/tibookSite.ts` (synced to the backend). Room pages,
+  llms.txt, the sitemap and the public API's description all read it; never
+  write the CloudFront address anywhere else (TIBOOK.md, "A domain of its own").
 
 ## Tone
 

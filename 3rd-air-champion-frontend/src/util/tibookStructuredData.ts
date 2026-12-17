@@ -3,6 +3,7 @@ import { hostType } from "./types/hostType";
 import { bathroomTypeOf, getRoomFacts, getRoomPhotos, houseBathrooms, houseKitchen, houseParking, roomTypeOf } from "./roomFactsData";
 import { priceRangeOf } from "./priceRange";
 import { bookingActions } from "./tibookForAgents";
+import { roomPageUrl } from "./tibookSite";
 
 // TiBook described in schema.org terms, for software rather than people.
 //
@@ -82,9 +83,14 @@ export const tibookStructuredData = (host: hostType | null, rooms: roomType[], p
     containsPlace: shown.map((room) => {
       const facts = getRoomFacts(room.airbnbUrl);
       const photos = getRoomPhotos(room);
+      // The room's own public page (backend route/roomPagesRoute), under
+      // the same @id the page uses, so a reader joins the two.
+      const page = roomPageUrl(new URL(pageUrl).origin, room.name);
       return {
         "@type": "HotelRoom",
+        "@id": `${page}#room`,
         name: room.name,
+        url: page,
         ...(facts
           ? {
               // The room type leads, in the words a guest asks for ("the

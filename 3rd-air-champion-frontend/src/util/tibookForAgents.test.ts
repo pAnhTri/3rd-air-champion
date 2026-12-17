@@ -58,9 +58,22 @@ describe("/llms.txt", () => {
 
   it("says every room is private and which share a bathroom — the question Muse could not answer", () => {
     expect(txt).toContain("Every room is a private room with a lock on the door");
-    expect(txt).toMatch(/- King: up to 3 guests; 1 queen bed, 1 sofa bed; own bathroom/);
-    expect(txt).toMatch(/- Chill: up to 2 guests; 1 queen bed; shared bathroom/);
+    // Each room links its own page (2026-12-17), so the name is a link now.
+    expect(txt).toMatch(/- \[King\]\(https:\/\/tibook\.test\/rooms\/king\): up to 3 guests; 1 queen bed, 1 sofa bed; own bathroom/);
+    expect(txt).toMatch(/- \[Chill\]\(https:\/\/tibook\.test\/rooms\/chill\): up to 2 guests; 1 queen bed; shared bathroom/);
     expect(txt).not.toContain(" ");
+  });
+
+  // Anh-Tuan, 2026-12-17: a guest's Muse found Airbnb, not TiBook. An agent
+  // that cannot add a connector needs a plain JSON way in, and a date it can
+  // compare for cancelling.
+  it("names the room pages, the public API and its OpenAPI description, and where the deadline is", () => {
+    expect(txt).toContain("https://tibook.test/rooms/<room>");
+    expect(txt).toContain("https://tibook.test/api/public/v1/openapi.json");
+    expect(txt).toContain("GET https://tibook.test/api/public/v1/availability?check_in=yyyy-MM-dd&check_out=yyyy-MM-dd");
+    expect(txt).toContain("POST https://tibook.test/api/public/v1/booking-requests/send");
+    expect(txt).toMatch(/only after the guest has read the read_back and said yes/);
+    expect(txt).toMatch(/end of that day in Pacific time/);
   });
 
   it("gives no door code, street address or price figure", () => {
@@ -77,6 +90,23 @@ describe("/robots.txt and /sitemap.xml", () => {
     expect(robots).toContain("Sitemap: https://tibook.test/sitemap.xml");
     expect(sitemapXml(O)).toContain("<loc>https://tibook.test/book</loc>");
   });
+
+  it("lets the room pages and the public API be read", () => {
+    const robots = robotsTxt(O);
+    expect(robots).toContain("Allow: /rooms\n");
+    expect(robots).toContain("Allow: /api/public/\n");
+  });
+
+  it("lists every room's page in every language TiBook speaks, each naming the others", () => {
+    const xml = sitemapXml(O);
+    expect(xml).toContain("<loc>https://tibook.test/rooms</loc>");
+    for (const room of ["king", "queen", "cute", "chill", "cozy"]) {
+      expect(xml).toContain(`<loc>https://tibook.test/rooms/${room}</loc>`);
+      expect(xml).toContain(`<loc>https://tibook.test/rooms/${room}?lang=de</loc>`);
+    }
+    expect(xml).toContain('hreflang="zh-Hans" href="https://tibook.test/rooms/king?lang=zh"');
+    expect(xml.match(/<url>/g)).toHaveLength(1 + 6 * 6);
+  });
 });
 
 describe("the /book page", () => {
@@ -88,6 +118,7 @@ describe("the /book page", () => {
     expect(html).toContain('<meta name="description"');
     expect(html).toContain('<link rel="canonical" href="https://tibook.test/book" />');
     expect(html).toContain('href="/llms.txt"');
+    expect(html).toContain('<link rel="service-desc" type="application/openapi+json" href="https://tibook.test/api/public/v1/openapi.json" />');
   });
 
   it("keeps the app: the same root and the same script", () => {
@@ -107,7 +138,8 @@ describe("the /book page", () => {
   it("tells a reader without JavaScript about the connector and the rooms", () => {
     const noscript = html.slice(html.indexOf("<noscript>"), html.indexOf("</noscript>"));
     expect(noscript).toContain("api/assistant/mcp");
-    expect(noscript).toContain("Cozy: up to 1");
+    expect(noscript).toContain('<a href="https://tibook.test/rooms/cozy">Cozy</a>: up to 1');
+    expect(noscript).toContain("api/public/v1");
   });
 
   it("breaks the build rather than ship /book as TiMag if index.html changes shape", () => {
@@ -116,9 +148,13 @@ describe("the /book page", () => {
 });
 
 describe("TiBook's live structured data", () => {
-  it("offers the connector beside TiBook as a way to ask to book", () => {
+  it("offers the connector and the public API beside TiBook as ways to ask to book", () => {
     const data = tibookStructuredData(null, [], "https://tibook.test/book");
     const targets = (data.potentialAction as any).target.map((t: any) => t.urlTemplate);
-    expect(targets).toEqual(["https://tibook.test/book", "https://tibook.test/api/assistant/mcp"]);
+    expect(targets).toEqual([
+      "https://tibook.test/book",
+      "https://tibook.test/api/assistant/mcp",
+      "https://tibook.test/api/public/v1/booking-requests/prepare",
+    ]);
   });
 });

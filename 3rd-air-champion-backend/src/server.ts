@@ -38,6 +38,8 @@ import tibookStatsViewerRoute from "./route/tibookStatsViewerRoute";
 import ttGuestRoute from "./route/ttGuestRoute";
 import ttHostRoute from "./route/ttHostRoute";
 import assistantRoute from "./route/assistantRoute";
+import publicApiRoute from "./route/publicApiRoute";
+import roomPagesRoute from "./route/roomPagesRoute";
 import stayChangeRoute from "./route/stayChangeRoute";
 import stayChangeHostRoute from "./route/stayChangeHostRoute";
 import { phoneRouter as reminderPhoneRoute, hostRouter as reminderPhoneHostRoute } from "./route/reminderPhoneRoute";
@@ -107,6 +109,13 @@ const startServer = async () => {
     await server.start();
 
     app.use(express.json({ limit: "2mb" })); // JSON bodies; headroom for small avatar data URLs
+    // TiBook for anyone's AI assistant and for search engines (Anh-Tuan,
+    // 2026-12-17): the public room pages and the public JSON API. Before
+    // cors() on purpose: cors() turns away every web origin but TiBook's own,
+    // and these must answer a browser-based agent on any site. They hold
+    // nothing private; see route/publicApiRoute and route/roomPagesRoute.
+    app.use("/api/public/v1", publicApiRoute);
+    app.use("/rooms", roomPagesRoute);
     app.use(cors(corsOptions));
     // Use Apollo Server Middleware
     app.use(

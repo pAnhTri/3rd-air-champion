@@ -22,6 +22,7 @@ import { booking } from "./booking";
 import { calendar } from "./calendar";
 import { sheets } from "./sheets";
 import { tt } from "./tt";
+import { pages } from "./pages";
 
 export const VI: Record<string, string> = {
   ...shell,
@@ -29,4 +30,5 @@ export const VI: Record<string, string> = {
   ...calendar,
   ...sheets,
   ...tt,
+  ...pages,
 };

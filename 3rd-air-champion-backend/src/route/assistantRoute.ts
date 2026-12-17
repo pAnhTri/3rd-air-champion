@@ -9,12 +9,13 @@ import Room from "../model/roomSchema";
 import TTReviews from "../model/ttReviewsSchema";
 import { bathroomTypeOf, getRoomFacts, getRoomPhotos, houseBathrooms, houseKitchen, houseParking, roomTypeOf } from "../shared/generated/util/roomFactsData";
 import { priceRangeOf, priceRangeText } from "../shared/generated/util/priceRange";
-import { cancellationHeadline, formatCancellationPolicy } from "../shared/generated/util/cancellationPolicy";
+import { formatCancellationPolicy } from "../shared/generated/util/cancellationPolicy";
 import { addNights, houseToday, loadHouseNights } from "../util/houseNights";
 import { MAX_NIGHTS, findRoomByName, phoneLooksReal, readBack, readStay } from "../util/assistantStay";
 import { applyPreference, readRoomWords } from "../util/assistantRoomWords";
 import { createBookingRequest } from "../util/createBookingRequest";
 import { scrub } from "../shared/generated/util/guestScrub";
+import { stayCancellation, stayPrice } from "../util/stayTerms";
 import { phoneKey } from "../util/usPhone";
 
 // The TiBook connector: TiBook for AI assistants (Meta's Muse, ChatGPT, Claude
@@ -65,7 +66,7 @@ const houseId = () => process.env.TIBOOK_HOST_ID ?? "";
 
 // The house's name as guests know it — the cancellation policy and TiBook say
 // "TT House". The host's own name is a person's, not the house's.
-const HOUSE_NAME = "TT House";
+export const HOUSE_NAME = "TT House";
 
 // ── Limits ───────────────────────────────────────────────────────────────────
 //
@@ -149,13 +150,13 @@ export const resetAssistantState = () => {
 
 // ── Reading the house ────────────────────────────────────────────────────────
 
-const loadHost = async () => {
+export const loadHost = async () => {
   const id = houseId();
   if (!mongoose.isValidObjectId(id)) return null;
   return (await Host.findById(id).lean()) as any;
 };
 
-const activeRooms = async (hostId: string) =>
+export const activeRooms = async (hostId: string) =>
   (await Room.find({ host: hostId, active: true }).lean()).map((r: any) => ({
     id: String(r._id),
     name: String(r.name),
@@ -164,9 +165,9 @@ const activeRooms = async (hostId: string) =>
     photos: (r.photos ?? []) as string[],
   }));
 
-type HouseRoom = Awaited<ReturnType<typeof activeRooms>>[number];
+export type HouseRoom = Awaited<ReturnType<typeof activeRooms>>[number];
 
-const firstName = (name: unknown) => String(name ?? "").trim().split(/\s+/)[0] || "The host";
+export const firstName = (name: unknown) => String(name ?? "").trim().split(/\s+/)[0] || "The host";
 
 const priceText = (room: HouseRoom) => {
   const range = priceRangeOf(room.price);
@@ -257,6 +258,14 @@ const text = (value: unknown) => ({
 });
 const refuse = (message: string) => ({ ...text(message), isError: true });
 
+// What a tool comes to, before it is worded for MCP. The public JSON API
+// (route/publicApiRoute) runs the very same actions for agents that do not
+// speak MCP, so the two can never answer the same question differently: one
+// set of rules about what a stranger may read, one availability, one send.
+export type Outcome = { ok: true; value: unknown } | { ok: false; error: string; status: number };
+const ok = (value: unknown): Outcome => ({ ok: true, value });
+const no = (error: string, status = 400): Outcome => ({ ok: false, error, status });
+
 const NOT_SET_UP = "This connector is not set up yet: the house has not been configured on the server. Book on TiBook instead.";
 const TOO_MANY = "Too many requests from here just now. Try again in a few minutes.";
 
@@ -277,6 +286,7 @@ const INSTRUCTIONS = [
   "A sent request is not a booking. The host confirms each one by text to the guest's phone.",
   "Arrivals after midnight belong to the night before: a guest arriving at 1am on Tuesday is booked from Monday night.",
   "Prices are a nightly range; the host texts the exact price. Never quote a figure the tools did not give.",
+  "check_availability and prepare_booking_request give the cancellation deadline as a date for the stay (cancellation.full_refund_until, end of that day in Pacific time). Give the guest that date rather than working one out.",
   // A guest asks for "the private room"; Muse could not turn that into a room
   // name (2026-12). Said up front so the assistant knows the answer is "any
   // of them" and the question that matters is the bathroom.
@@ -289,6 +299,297 @@ const INSTRUCTIONS = [
   "- check_availability can be called without list_rooms first: each free room comes with its room type, bathroom and price range.",
   "- Every answer that takes dates gives today_at_the_house (Pacific time). Work out \"tonight\", \"this weekend\" or \"next Friday\" from it, not from your own clock.",
 ].join("\n");
+
+export const listRoomsAction = async (_args: Record<string, never>, host: any): Promise<Outcome> => {
+  const rooms = await activeRooms(String(host._id));
+  return ok({
+    house: HOUSE_NAME,
+    rooms: rooms.map(roomCard),
+    shared_by_every_room: [houseKitchen, houseParking, houseBathrooms, "Self check-in"],
+  });
+};
+
+export const checkAvailabilityAction = async (args: { check_in: string; check_out: string; guests?: number; room_wants?: string }, host: any): Promise<Outcome> => {
+  const today = houseToday();
+  const stay = readStay(args.check_in, args.check_out, today);
+  if (!stay.ok) return no(stay.error);
+  const hostId = String(host._id);
+  const all = await activeRooms(hostId);
+  const wants = args.room_wants?.trim() ? readRoomWords(all.map(forWords), args.room_wants) : null;
+  const rooms = (wants?.read ? wants.rooms.map((w) => w.room) : all).filter((r) => {
+    const max = getRoomFacts(r.airbnbUrl)?.maxGuests;
+    return !args.guests || !max || args.guests <= max;
+  });
+  // No room HAS what was asked for: say that, not "nothing is free", which
+  // would send the guest hunting other dates for a room that does not exist.
+  if (wants?.read && wants.rooms.length === 0)
+    return ok({
+      today_at_the_house: today,
+      room_wants_understood_as: wants.understood,
+      no_room_has_all_of_it: `No room has ${wants.understood.join(" and ")}. ${roomsByKind(all)}`,
+    });
+  const nights = await loadHouseNights(hostId, host.calendar, stay.nights[0], args.check_out, today);
+  const freeOn = new Map(stay.nights.map((n) => [n, new Set(nights.freeRoomsOn(n).map((r) => r.id))]));
+  const whole = rooms.filter((r) => stay.nights.every((n) => freeOn.get(n)!.has(r.id)));
+  const some = rooms
+    .filter((r) => !whole.includes(r))
+    .map((r) => ({ room: r.name, free_nights: stay.nights.filter((n) => freeOn.get(n)!.has(r.id)) }))
+    .filter((r) => r.free_nights.length > 0);
+  // "cheapest" / "biggest" put the best first rather than hiding the rest:
+  // this is a list to choose from, not a choice.
+  const ordered = wants?.prefer
+    ? [...whole].sort((a, b) => (wants.prefer === "cheapest" ? a.price - b.price : (getRoomFacts(b.airbnbUrl)?.maxGuests ?? 0) - (getRoomFacts(a.airbnbUrl)?.maxGuests ?? 0)))
+    : whole;
+  return ok({
+    today_at_the_house: today,
+    check_in: args.check_in,
+    check_out: args.check_out,
+    nights: stay.nights.length,
+    ...(wants
+      ? {
+          room_wants_understood_as: wants.read
+            ? wants.understood
+            : `Not understood, so every room is listed. ${roomsByKind(all)}`,
+        }
+      : {}),
+    // The kind beside the name, so "a private room with its own bathroom"
+    // is answered from this list without a second call.
+    // Numbers beside the words, so an assistant comparing this house with
+    // another listing lines up a price and a date instead of parsing ours.
+    free_for_the_whole_stay: ordered.map((r) => ({ ...roomOption(r), price: stayPrice(r.price, stay.nights.length) })),
+    free_for_some_nights: some,
+    cancellation: stayCancellation(host, stay.nights[0], today),
+    ...(whole.length === 0
+      ? {
+          if_nothing_fits:
+            "No room is free for every night. The guest can take a room for the nights it is free, or add the nights to their wish list on TiBook and be told there if a room opens up.",
+        }
+      : {}),
+  });
+};
+
+export const houseInfoAction = async (_args: Record<string, never>, host: any): Promise<Outcome> => {
+  const hostId = String(host._id);
+  const [rooms, reviews]: [HouseRoom[], any] = await Promise.all([
+    activeRooms(hostId),
+    TTReviews.findOne({ host: hostId }, { published: 1 }).lean(),
+  ]);
+  const nameOf = new Map(rooms.map((r) => [r.id, r.name]));
+  const full = host.cancellationFullRefundDays;
+  const half = host.cancellationHalfRefundDays;
+  // Published summaries only: a draft is the host's to change (ttGuestRoute).
+  const p = reviews?.published;
+  return ok({
+    house: HOUSE_NAME,
+    promise_to_guests: "Your comfort. Our mission.",
+    host: `${firstName(host.name)}, an engineer who lives in the house`,
+    location: "Silicon Valley, California. The street address is sent once the host confirms the stay.",
+    check_in: `Every room has self check-in. ${firstName(host.name)} confirms check-in and check-out times with the booking.`,
+    // Through TT's scrub: TiMag puts the house rules in the message a
+    // confirmed guest gets, beside the door code, so a host may write a
+    // gate code or a number here that a stranger must not read.
+    house_rules: scrub(String(host.houseRules ?? "").trim()) || `${firstName(host.name)} will go over the house rules with the guest.`,
+    cancellation:
+      full != null && half != null
+        ? formatCancellationPolicy(full, half)
+        : `${firstName(host.name)} explains the cancellation terms with the booking.`,
+    // The same policy as numbers; check_availability turns it into dates
+    // for a given check-in.
+    cancellation_policy:
+      full != null && half != null
+        ? { full_refund_days_before_check_in: full, half_refund_days_before_check_in: half, days_counted_in_time_zone: "America/Los_Angeles" }
+        : null,
+    shared_by_every_room: [houseKitchen, houseParking, houseBathrooms],
+    airbnb_rating:
+      host.airbnbRating != null ? { stars: host.airbnbRating, reviews: host.airbnbReviewCount ?? null } : null,
+    what_guests_say: {
+      house: p?.house ? scrub(p.house) : null,
+      rooms: (p?.rooms ?? [])
+        .filter((r: any) => r?.summary && nameOf.has(String(r.room)))
+        .map((r: any) => ({ room: nameOf.get(String(r.room)), summary: scrub(r.summary) })),
+    },
+  });
+};
+
+export const prepareBookingRequestAction = async (
+  args: { room: string; check_in: string; check_out: string; guests: number; guest_name: string; guest_phone: string; notes?: string },
+  host: any,
+): Promise<Outcome> => {
+  const today = houseToday();
+  const stay = readStay(args.check_in, args.check_out, today);
+  if (!stay.ok) return no(stay.error);
+  const hostId = String(host._id);
+  const rooms = await activeRooms(hostId);
+  const name = args.guest_name.trim();
+  if (!name) return no("Send the guest's name.");
+  if (!phoneLooksReal(args.guest_phone)) return no("Send the guest's phone number, with its area code.");
+
+  const nights = await loadHouseNights(hostId, host.calendar, stay.nights[0], args.check_out, today);
+  const freeAll = (r: HouseRoom) => stay.nights.every((n) => nights.freeRoomsOn(n).some((f) => f.id === r.id));
+
+  // An exact name is taken as it is, and its refusals below stay exact
+  // ("King fits 3 guests", "King is taken on …"). Anything else is the
+  // guest's words, read by util/assistantRoomWords.
+  let room = findRoomByName(rooms, args.room);
+  let chosenBecause: string[] | null = null;
+  if (!room) {
+    const words = readRoomWords(rooms.map(forWords), args.room);
+    if (!words.read) return no(`There is no room called "${args.room}". ${roomsByKind(rooms)}`);
+    if (words.rooms.length === 0) return no(`No room has ${words.understood.join(" and ")}. ${roomsByKind(rooms)}`);
+    const fits = (r: HouseRoom) => (getRoomFacts(r.airbnbUrl)?.maxGuests ?? Infinity) >= args.guests;
+    const open = applyPreference(
+      words.rooms.filter((w) => fits(w.room) && freeAll(w.room)),
+      words.prefer,
+    ).map((w) => w.room);
+    if (open.length === 0)
+      return no(
+        `Read "${args.room}" as ${words.understood.join(" and ")}: ${words.rooms.map((w) => w.room.name).join(", ")}. ` +
+          `None of them is free every night for ${args.guests} guest${args.guests === 1 ? "" : "s"}. Call check_availability for the rooms that are.`,
+      );
+    // Several fit: the guest chooses. Not an error — the assistant asks
+    // and comes back with a name, and no confirmation is handed out.
+    if (open.length > 1)
+      return ok({
+        need_room_choice: true,
+        today_at_the_house: today,
+        room_understood_as: words.understood,
+        free_rooms_that_fit: open.map(roomOption),
+        next: `Ask the guest which of these they want${open.some((r) => kindOf(r).bathroom_type === "shared") && open.some((r) => kindOf(r).bathroom_type === "private") ? " (the bathroom is the main difference)" : ""}, then call prepare_booking_request again with that room's name.`,
+      });
+    room = open[0];
+    chosenBecause = words.understood;
+  }
+  const max = getRoomFacts(room.airbnbUrl)?.maxGuests;
+  if (max && args.guests > max)
+    return no(`${room.name} fits ${max} guest${max === 1 ? "" : "s"}. Check list_rooms for a room that fits ${args.guests}.`);
+  const chosen = room;
+  const taken = stay.nights.filter((n) => !nights.freeRoomsOn(n).some((r) => r.id === chosen.id));
+  if (taken.length > 0)
+    return no(`${room.name} is taken on ${taken.join(", ")}. Call check_availability for rooms free on these nights.`);
+
+  const id = randomUUID();
+  // Expired confirmations go first; past that, a ceiling, so a flood of
+  // prepares from many addresses cannot grow this without end.
+  if (pending.size > 200) for (const [k, v] of pending) if (v.expires < Date.now()) pending.delete(k);
+  if (pending.size >= MAX_PENDING) return no(TOO_MANY);
+  pending.set(id, {
+    room: { id: room.id, name: room.name },
+    nights: stay.nights,
+    checkOut: args.check_out,
+    guests: args.guests,
+    guestName: name,
+    guestPhone: args.guest_phone.trim(),
+    notes: (args.notes ?? "").trim(),
+    expires: Date.now() + CONFIRM_MS,
+  });
+  // The read-back names the date, not "7 days before": the guest is about to
+  // say yes to it, and should not have to count back to know what it means.
+  const cancellation = stayCancellation(host, stay.nights[0], today);
+  return ok({
+    confirmation_id: id,
+    today_at_the_house: today,
+    // Said when the room came from the guest's words, so the assistant
+    // can tell them why it is this room; the read-back names it as well.
+    ...(chosenBecause
+      ? {
+          room_chosen_because: chosenBecause[0].startsWith("any room")
+            ? `${room.name} is the only room free on these nights for ${args.guests}. Every room is a private room.`
+            : chosenBecause.some((c) => c === "the lowest price" || c === "the most space")
+              ? // "cheapest"/"biggest" narrowed several free rooms to one;
+                // saying "the only room free" would be untrue.
+                `${room.name} is the free room for ${args.guests} with ${chosenBecause.join(" and ")}.`
+              : `${room.name} is the only room free on these nights for ${args.guests} with ${chosenBecause.join(" and ")}.`,
+        }
+      : {}),
+    read_back: readBack({
+      roomName: room.name,
+      nights: stay.nights,
+      checkOut: args.check_out,
+      guests: args.guests,
+      guestName: name,
+      guestPhone: args.guest_phone.trim(),
+      hostFirstName: firstName(host.name),
+      priceRange: priceText(room),
+      cancellation: cancellation ? cancellation.in_words.replace(/\.$/, "") : "",
+    }),
+    cancellation,
+    price: stayPrice(room.price, stay.nights.length),
+    next: "Show the guest the read_back word for word. If they confirm, call send_booking_request with this confirmation_id within 30 minutes. If anything is wrong, prepare again with the corrected details.",
+  });
+};
+
+export const sendBookingRequestAction = async (args: { confirmation_id: string }, host: any): Promise<Outcome> => {
+  // Claimed before anything is awaited, so two sends of one confirmation
+  // at once (assistants retry) cannot both get through to the write. Put
+  // back if this send fails for a reason the guest can wait out.
+  const p = pending.get(args.confirmation_id);
+  pending.delete(args.confirmation_id);
+  if (!p || p.expires < Date.now())
+    return no("That confirmation has expired or is unknown. Call prepare_booking_request again and show the guest the new read_back.");
+  const phone = phoneKey(p.guestPhone);
+  if (sendsPerPhone.full(phone) || sendsHouseWide.full(HOUSE)) {
+    pending.set(args.confirmation_id, p);
+    return no("The house has had too many requests through assistants for now. The guest can still book on TiBook, or try again tomorrow.");
+  }
+
+  // Again, now: a room free when the guest read the request may have gone
+  // while they were deciding.
+  const hostId = String(host._id);
+  const today = houseToday();
+  const nights = await loadHouseNights(hostId, host.calendar, p.nights[0], p.checkOut, today);
+  const taken = p.nights.filter((n) => n < today || !nights.freeRoomsOn(n).some((r) => r.id === p.room.id));
+  if (taken.length > 0) {
+    return no(`${p.room.name} was taken on ${taken.join(", ")} while the guest was deciding. Call check_availability again.`);
+  }
+
+  let request;
+  try {
+    request = await createBookingRequest(
+      {
+        host: hostId,
+        guestName: p.guestName,
+        guestPhone: p.guestPhone,
+        date: p.nights[0],
+        room: p.room.id,
+        duration: p.nights.length,
+        numberOfGuests: p.guests,
+        // Said in the notes as well as in `source`, so the host sees it on
+        // the request card today without TiMag having to learn a new field.
+        notes: ["Sent by the guest's AI assistant through the TiBook connector.", p.notes].filter(Boolean).join("\n"),
+      },
+      "assistant",
+    );
+  } catch (err) {
+    pending.set(args.confirmation_id, p);
+    throw err;
+  }
+  // Counted only now, when a request has really reached the host.
+  sendsPerPhone.take(phone);
+  sendsHouseWide.take(HOUSE);
+  console.log(`[Assistant] request ${request._id} sent: ${p.room.name}, ${p.nights.length} night(s) from ${p.nights[0]}`);
+  return ok({
+    sent: true,
+    message: `Sent. ${firstName(host.name)} will confirm by text to ${p.guestPhone}. Nothing is booked until then.`,
+    stay: { room: p.room.name, check_in: p.nights[0], check_out: addNights(p.nights[p.nights.length - 1], 1) },
+  });
+};
+
+/**
+ * Runs one action the way every caller must: one address may not run it flat
+ * out, the house must be set up, and a failure is said plainly rather than
+ * thrown at a stranger.
+ */
+export const runAction = async (ip: string, run: (host: any) => Promise<Outcome>): Promise<Outcome> => {
+  if (callsPerAddress.over(ip)) return no(TOO_MANY, 429);
+  try {
+    const host = await loadHost();
+    if (!host) return no(NOT_SET_UP, 503);
+    return await run(host);
+  } catch (err: any) {
+    console.error("[Assistant] tool failed:", err?.message);
+    return no("Something went wrong on the house's side. Try again in a minute, or book on TiBook.", 500);
+  }
+};
 
 const buildServer = (ip: string) => {
   const server = new McpServer({ name: "tibook", version: "1.0.0" }, { instructions: INSTRUCTIONS });
@@ -306,17 +607,10 @@ const buildServer = (ip: string) => {
   // Every tool goes through here: the house must exist, and one address may
   // not run the connector flat out.
   const guarded =
-    <A,>(run: (args: A, host: any) => Promise<ReturnType<typeof text>>) =>
+    <A,>(run: (args: A, host: any) => Promise<Outcome>) =>
     async (args: A) => {
-      if (callsPerAddress.over(ip)) return refuse(TOO_MANY);
-      try {
-        const host = await loadHost();
-        if (!host) return refuse(NOT_SET_UP);
-        return await run(args, host);
-      } catch (err: any) {
-        console.error("[Assistant] tool failed:", err?.message);
-        return refuse("Something went wrong on the house's side. Try again in a minute, or book on TiBook.");
-      }
+      const r = await runAction(ip, (host) => run(args, host));
+      return r.ok ? text(r.value) : refuse(r.error);
     };
 
   register(
@@ -328,14 +622,7 @@ const buildServer = (ip: string) => {
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    guarded(async (_args: Record<string, never>, host) => {
-      const rooms = await activeRooms(String(host._id));
-      return text({
-        house: HOUSE_NAME,
-        rooms: rooms.map(roomCard),
-        shared_by_every_room: [houseKitchen, houseParking, houseBathrooms, "Self check-in"],
-      });
-    }),
+    guarded(listRoomsAction),
   );
 
   register(
@@ -355,61 +642,7 @@ const buildServer = (ip: string) => {
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    guarded(async (args: { check_in: string; check_out: string; guests?: number; room_wants?: string }, host) => {
-      const today = houseToday();
-      const stay = readStay(args.check_in, args.check_out, today);
-      if (!stay.ok) return refuse(stay.error);
-      const hostId = String(host._id);
-      const all = await activeRooms(hostId);
-      const wants = args.room_wants?.trim() ? readRoomWords(all.map(forWords), args.room_wants) : null;
-      const rooms = (wants?.read ? wants.rooms.map((w) => w.room) : all).filter((r) => {
-        const max = getRoomFacts(r.airbnbUrl)?.maxGuests;
-        return !args.guests || !max || args.guests <= max;
-      });
-      // No room HAS what was asked for: say that, not "nothing is free", which
-      // would send the guest hunting other dates for a room that does not exist.
-      if (wants?.read && wants.rooms.length === 0)
-        return text({
-          today_at_the_house: today,
-          room_wants_understood_as: wants.understood,
-          no_room_has_all_of_it: `No room has ${wants.understood.join(" and ")}. ${roomsByKind(all)}`,
-        });
-      const nights = await loadHouseNights(hostId, host.calendar, stay.nights[0], args.check_out, today);
-      const freeOn = new Map(stay.nights.map((n) => [n, new Set(nights.freeRoomsOn(n).map((r) => r.id))]));
-      const whole = rooms.filter((r) => stay.nights.every((n) => freeOn.get(n)!.has(r.id)));
-      const some = rooms
-        .filter((r) => !whole.includes(r))
-        .map((r) => ({ room: r.name, free_nights: stay.nights.filter((n) => freeOn.get(n)!.has(r.id)) }))
-        .filter((r) => r.free_nights.length > 0);
-      // "cheapest" / "biggest" put the best first rather than hiding the rest:
-      // this is a list to choose from, not a choice.
-      const ordered = wants?.prefer
-        ? [...whole].sort((a, b) => (wants.prefer === "cheapest" ? a.price - b.price : (getRoomFacts(b.airbnbUrl)?.maxGuests ?? 0) - (getRoomFacts(a.airbnbUrl)?.maxGuests ?? 0)))
-        : whole;
-      return text({
-        today_at_the_house: today,
-        check_in: args.check_in,
-        check_out: args.check_out,
-        nights: stay.nights.length,
-        ...(wants
-          ? {
-              room_wants_understood_as: wants.read
-                ? wants.understood
-                : `Not understood, so every room is listed. ${roomsByKind(all)}`,
-            }
-          : {}),
-        // The kind beside the name, so "a private room with its own bathroom"
-        // is answered from this list without a second call.
-        free_for_the_whole_stay: ordered.map(roomOption),
-        free_for_some_nights: some,
-        ...(whole.length === 0
-          ? {
-              if_nothing_fits:
-                "No room is free for every night. The guest can take a room for the nights it is free, or add the nights to their wish list on TiBook and be told there if a room opens up.",
-            }
-          : {}),
-      });
-    }),
+    guarded(checkAvailabilityAction),
   );
 
   register(
@@ -421,42 +654,7 @@ const buildServer = (ip: string) => {
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    guarded(async (_args: Record<string, never>, host) => {
-      const hostId = String(host._id);
-      const [rooms, reviews]: [HouseRoom[], any] = await Promise.all([
-        activeRooms(hostId),
-        TTReviews.findOne({ host: hostId }, { published: 1 }).lean(),
-      ]);
-      const nameOf = new Map(rooms.map((r) => [r.id, r.name]));
-      const full = host.cancellationFullRefundDays;
-      const half = host.cancellationHalfRefundDays;
-      // Published summaries only: a draft is the host's to change (ttGuestRoute).
-      const p = reviews?.published;
-      return text({
-        house: HOUSE_NAME,
-        promise_to_guests: "Your comfort. Our mission.",
-        host: `${firstName(host.name)}, an engineer who lives in the house`,
-        location: "Silicon Valley, California. The street address is sent once the host confirms the stay.",
-        check_in: `Every room has self check-in. ${firstName(host.name)} confirms check-in and check-out times with the booking.`,
-        // Through TT's scrub: TiMag puts the house rules in the message a
-        // confirmed guest gets, beside the door code, so a host may write a
-        // gate code or a number here that a stranger must not read.
-        house_rules: scrub(String(host.houseRules ?? "").trim()) || `${firstName(host.name)} will go over the house rules with the guest.`,
-        cancellation:
-          full != null && half != null
-            ? formatCancellationPolicy(full, half)
-            : `${firstName(host.name)} explains the cancellation terms with the booking.`,
-        shared_by_every_room: [houseKitchen, houseParking, houseBathrooms],
-        airbnb_rating:
-          host.airbnbRating != null ? { stars: host.airbnbRating, reviews: host.airbnbReviewCount ?? null } : null,
-        what_guests_say: {
-          house: p?.house ? scrub(p.house) : null,
-          rooms: (p?.rooms ?? [])
-            .filter((r: any) => r?.summary && nameOf.has(String(r.room)))
-            .map((r: any) => ({ room: nameOf.get(String(r.room)), summary: scrub(r.summary) })),
-        },
-      });
-    }),
+    guarded(houseInfoAction),
   );
 
   register(
@@ -481,110 +679,7 @@ const buildServer = (ip: string) => {
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    guarded(
-      async (
-        args: { room: string; check_in: string; check_out: string; guests: number; guest_name: string; guest_phone: string; notes?: string },
-        host,
-      ) => {
-        const today = houseToday();
-        const stay = readStay(args.check_in, args.check_out, today);
-        if (!stay.ok) return refuse(stay.error);
-        const hostId = String(host._id);
-        const rooms = await activeRooms(hostId);
-        const name = args.guest_name.trim();
-        if (!name) return refuse("Send the guest's name.");
-        if (!phoneLooksReal(args.guest_phone)) return refuse("Send the guest's phone number, with its area code.");
-
-        const nights = await loadHouseNights(hostId, host.calendar, stay.nights[0], args.check_out, today);
-        const freeAll = (r: HouseRoom) => stay.nights.every((n) => nights.freeRoomsOn(n).some((f) => f.id === r.id));
-
-        // An exact name is taken as it is, and its refusals below stay exact
-        // ("King fits 3 guests", "King is taken on …"). Anything else is the
-        // guest's words, read by util/assistantRoomWords.
-        let room = findRoomByName(rooms, args.room);
-        let chosenBecause: string[] | null = null;
-        if (!room) {
-          const words = readRoomWords(rooms.map(forWords), args.room);
-          if (!words.read) return refuse(`There is no room called "${args.room}". ${roomsByKind(rooms)}`);
-          if (words.rooms.length === 0) return refuse(`No room has ${words.understood.join(" and ")}. ${roomsByKind(rooms)}`);
-          const fits = (r: HouseRoom) => (getRoomFacts(r.airbnbUrl)?.maxGuests ?? Infinity) >= args.guests;
-          const open = applyPreference(
-            words.rooms.filter((w) => fits(w.room) && freeAll(w.room)),
-            words.prefer,
-          ).map((w) => w.room);
-          if (open.length === 0)
-            return refuse(
-              `Read "${args.room}" as ${words.understood.join(" and ")}: ${words.rooms.map((w) => w.room.name).join(", ")}. ` +
-                `None of them is free every night for ${args.guests} guest${args.guests === 1 ? "" : "s"}. Call check_availability for the rooms that are.`,
-            );
-          // Several fit: the guest chooses. Not an error — the assistant asks
-          // and comes back with a name, and no confirmation is handed out.
-          if (open.length > 1)
-            return text({
-              need_room_choice: true,
-              today_at_the_house: today,
-              room_understood_as: words.understood,
-              free_rooms_that_fit: open.map(roomOption),
-              next: `Ask the guest which of these they want${open.some((r) => kindOf(r).bathroom_type === "shared") && open.some((r) => kindOf(r).bathroom_type === "private") ? " (the bathroom is the main difference)" : ""}, then call prepare_booking_request again with that room's name.`,
-            });
-          room = open[0];
-          chosenBecause = words.understood;
-        }
-        const max = getRoomFacts(room.airbnbUrl)?.maxGuests;
-        if (max && args.guests > max)
-          return refuse(`${room.name} fits ${max} guest${max === 1 ? "" : "s"}. Check list_rooms for a room that fits ${args.guests}.`);
-        const chosen = room;
-        const taken = stay.nights.filter((n) => !nights.freeRoomsOn(n).some((r) => r.id === chosen.id));
-        if (taken.length > 0)
-          return refuse(`${room.name} is taken on ${taken.join(", ")}. Call check_availability for rooms free on these nights.`);
-
-        const id = randomUUID();
-        // Expired confirmations go first; past that, a ceiling, so a flood of
-        // prepares from many addresses cannot grow this without end.
-        if (pending.size > 200) for (const [k, v] of pending) if (v.expires < Date.now()) pending.delete(k);
-        if (pending.size >= MAX_PENDING) return refuse(TOO_MANY);
-        pending.set(id, {
-          room: { id: room.id, name: room.name },
-          nights: stay.nights,
-          checkOut: args.check_out,
-          guests: args.guests,
-          guestName: name,
-          guestPhone: args.guest_phone.trim(),
-          notes: (args.notes ?? "").trim(),
-          expires: Date.now() + CONFIRM_MS,
-        });
-        const full = host.cancellationFullRefundDays;
-        return text({
-          confirmation_id: id,
-          today_at_the_house: today,
-          // Said when the room came from the guest's words, so the assistant
-          // can tell them why it is this room; the read-back names it as well.
-          ...(chosenBecause
-            ? {
-                room_chosen_because: chosenBecause[0].startsWith("any room")
-                  ? `${room.name} is the only room free on these nights for ${args.guests}. Every room is a private room.`
-                  : chosenBecause.some((c) => c === "the lowest price" || c === "the most space")
-                    ? // "cheapest"/"biggest" narrowed several free rooms to one;
-                      // saying "the only room free" would be untrue.
-                      `${room.name} is the free room for ${args.guests} with ${chosenBecause.join(" and ")}.`
-                    : `${room.name} is the only room free on these nights for ${args.guests} with ${chosenBecause.join(" and ")}.`,
-              }
-            : {}),
-          read_back: readBack({
-            roomName: room.name,
-            nights: stay.nights,
-            checkOut: args.check_out,
-            guests: args.guests,
-            guestName: name,
-            guestPhone: args.guest_phone.trim(),
-            hostFirstName: firstName(host.name),
-            priceRange: priceText(room),
-            cancellation: full != null ? cancellationHeadline(full) : "",
-          }),
-          next: "Show the guest the read_back word for word. If they confirm, call send_booking_request with this confirmation_id within 30 minutes. If anything is wrong, prepare again with the corrected details.",
-        });
-      },
-    ),
+    guarded(prepareBookingRequestAction),
   );
 
   register(
@@ -598,61 +693,7 @@ const buildServer = (ip: string) => {
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    guarded(async (args: { confirmation_id: string }, host) => {
-      // Claimed before anything is awaited, so two sends of one confirmation
-      // at once (assistants retry) cannot both get through to the write. Put
-      // back if this send fails for a reason the guest can wait out.
-      const p = pending.get(args.confirmation_id);
-      pending.delete(args.confirmation_id);
-      if (!p || p.expires < Date.now())
-        return refuse("That confirmation has expired or is unknown. Call prepare_booking_request again and show the guest the new read_back.");
-      const phone = phoneKey(p.guestPhone);
-      if (sendsPerPhone.full(phone) || sendsHouseWide.full(HOUSE)) {
-        pending.set(args.confirmation_id, p);
-        return refuse("The house has had too many requests through assistants for now. The guest can still book on TiBook, or try again tomorrow.");
-      }
-
-      // Again, now: a room free when the guest read the request may have gone
-      // while they were deciding.
-      const hostId = String(host._id);
-      const today = houseToday();
-      const nights = await loadHouseNights(hostId, host.calendar, p.nights[0], p.checkOut, today);
-      const taken = p.nights.filter((n) => n < today || !nights.freeRoomsOn(n).some((r) => r.id === p.room.id));
-      if (taken.length > 0) {
-        return refuse(`${p.room.name} was taken on ${taken.join(", ")} while the guest was deciding. Call check_availability again.`);
-      }
-
-      let request;
-      try {
-        request = await createBookingRequest(
-          {
-            host: hostId,
-            guestName: p.guestName,
-            guestPhone: p.guestPhone,
-            date: p.nights[0],
-            room: p.room.id,
-            duration: p.nights.length,
-            numberOfGuests: p.guests,
-            // Said in the notes as well as in `source`, so the host sees it on
-            // the request card today without TiMag having to learn a new field.
-            notes: ["Sent by the guest's AI assistant through the TiBook connector.", p.notes].filter(Boolean).join("\n"),
-          },
-          "assistant",
-        );
-      } catch (err) {
-        pending.set(args.confirmation_id, p);
-        throw err;
-      }
-      // Counted only now, when a request has really reached the host.
-      sendsPerPhone.take(phone);
-      sendsHouseWide.take(HOUSE);
-      console.log(`[Assistant] request ${request._id} sent: ${p.room.name}, ${p.nights.length} night(s) from ${p.nights[0]}`);
-      return text({
-        sent: true,
-        message: `Sent. ${firstName(host.name)} will confirm by text to ${p.guestPhone}. Nothing is booked until then.`,
-        stay: { room: p.room.name, check_in: p.nights[0], check_out: addNights(p.nights[p.nights.length - 1], 1) },
-      });
-    }),
+    guarded(sendBookingRequestAction),
   );
 
   return server;
