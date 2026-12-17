@@ -17,6 +17,7 @@ import { booking } from "./booking";
 import { calendar } from "./calendar";
 import { sheets } from "./sheets";
 import { tt } from "./tt";
+import { pages } from "./pages";
 
 export const ZH: Record<string, string> = {
   ...shell,
@@ -24,4 +25,5 @@ export const ZH: Record<string, string> = {
   ...calendar,
   ...sheets,
   ...tt,
+  ...pages,
 };

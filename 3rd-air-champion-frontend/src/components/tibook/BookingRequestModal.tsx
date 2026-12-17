@@ -6,7 +6,7 @@ import { withUsCodeDropped } from "../../util/formatPhone";
 import { roomType } from "../../util/types/roomType";
 import { dayType } from "../../util/types/dayType";
 import { createBookingRequest, fetchBookingRequestsByGuest, fetchCalendarBookingsByGuest } from "../../util/bookingRequestOperations";
-import { cancellationHeadline, formatCancellationPolicy } from "../../util/cancellationPolicy";
+import { cancellationDeadlineLines, cancellationDeadlines, cancellationHeadline, formatCancellationPolicy } from "../../util/cancellationPolicy";
 import { setGuestWishList } from "../../util/wishListOperations";
 import { getAvailableRooms } from "../../util/bookingOperations";
 import { fetchGuestByPhone } from "../../util/guestOperations";
@@ -460,6 +460,9 @@ const BookingRequestModal = ({
       .catch(() => { setAvailableRooms([]); setHasFetchedRooms(true); })
       .finally(() => setIsLoadingRooms(false));
   }, [watchedDate, watchedDuration]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The first night asked for, which the cancellation deadline counts back from.
+  const firstNight = useMemo(() => (cartDates.size > 0 ? [...cartDates.keys()].sort()[0] : null), [cartDates]);
 
   const displayRooms = cartDates.size > 0
     ? activeRooms
@@ -1357,7 +1360,19 @@ const BookingRequestModal = ({
                       <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M12 2a10 10 0 100 20A10 10 0 0012 2z" />
                     </svg>
                     <span className={`flex-1 text-xs ${theme.surfaceMuted}`}>
-                      {cancellationHeadline(cancellationFullRefundDays, t)}
+                      {/* The deadline as a DATE once there are dates to count
+                          from (Anh-Tuan, 2026-12-17: "clear cancellation
+                          deadline"), so nobody does the sum against a policy.
+                          The earliest night chosen, because that stay's
+                          deadline comes first; a later stay only has longer. */}
+                      {firstNight
+                        ? cancellationDeadlineLines(
+                            cancellationDeadlines(firstNight, format(new Date(), "yyyy-MM-dd"), cancellationFullRefundDays, cancellationHalfRefundDays),
+                            cancellationHalfRefundDays,
+                            (key) => fmtDate(parseISO(key), "EEE, MMM d yyyy"),
+                            t,
+                          ).join(" ")
+                        : cancellationHeadline(cancellationFullRefundDays, t)}
                     </span>
                     <span className={`shrink-0 whitespace-nowrap text-xs font-semibold ${theme.surfaceMuted2}`}>
                       {policyOpen ? t("Hide ▴") : t("Details ▾")}

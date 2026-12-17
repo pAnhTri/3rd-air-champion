@@ -54,6 +54,17 @@ const ENTRIES = [
   // The guest reminder's wording, so the phone that texts reminders by itself
   // (route/reminderPhoneRoute) sends what TiMag's Send Reminder button sends.
   "util/reminderMessage.ts",
+  // TiBook's public room pages and public API (route/roomPagesRoute,
+  // route/publicApiRoute): the address TiBook lives at, the page itself and
+  // its words in TiBook's six languages. The frontend's llms.txt and sitemap
+  // name the same address and the same pages, so they are one copy, not two.
+  "util/tibookSite.ts",
+  "util/tibookRoomPage.ts",
+  "i18n/de/index.ts",
+  "i18n/zh/index.ts",
+  "i18n/ko/index.ts",
+  "i18n/es/index.ts",
+  "i18n/vi/index.ts",
 ];
 
 const header = (relPath) =>
