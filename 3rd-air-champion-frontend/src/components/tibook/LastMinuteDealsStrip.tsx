@@ -25,6 +25,10 @@ interface LastMinuteDealsStripProps {
   myRates?: Map<string, number>;
   loyaltyPerNight?: number;
   onPickRoom: (roomId: string) => void;
+  // Hero's size: the host asked for the banner "bigger" (2026-12-16), looking
+  // at Hero. Classic keeps the slim strip unless asked (one layout per visual
+  // request — the host's rule).
+  large?: boolean;
 }
 
 export interface DealLine {
@@ -61,7 +65,7 @@ export const dealLines = (
     .sort((a, b) => a.nights[0].localeCompare(b.nights[0]) || a.room.name.localeCompare(b.room.name));
 };
 
-const LastMinuteDealsStrip = ({ deals, rooms, myRates, loyaltyPerNight, onPickRoom }: LastMinuteDealsStripProps) => {
+const LastMinuteDealsStrip = ({ deals, rooms, myRates, loyaltyPerNight, onPickRoom, large = false }: LastMinuteDealsStripProps) => {
   const { t, fmtDate } = useTiBookLang();
   const roomChip = useRoomChip();
   const today = houseTodayKey();
@@ -76,6 +80,30 @@ const LastMinuteDealsStrip = ({ deals, rooms, myRates, loyaltyPerNight, onPickRo
 
   const nightWord = (night: string) =>
     night === today ? t("tonight") : night === tomorrow ? t("tomorrow") : fmtDate(parseISO(night), "EEE");
+
+  if (large) {
+    return (
+      <div className="shrink-0 border-y-2 border-rose-300 bg-gradient-to-r from-rose-50 via-orange-50 to-rose-50 px-3 py-3">
+        <p className="mb-2 text-lg font-extrabold uppercase tracking-wide text-rose-700">🔥 {t("Last-minute deals")}</p>
+        <div className="flex flex-col gap-2">
+          {lines.map((l) => (
+            <button
+              key={`${l.room.id}|${l.price}`}
+              type="button"
+              onClick={() => onPickRoom(l.room.id)}
+              className="flex items-center gap-3 rounded-2xl border-2 border-rose-300 bg-white px-4 py-3 text-left shadow-md active:scale-[0.98]"
+            >
+              <span className={`shrink-0 rounded-lg px-3 py-1.5 text-lg font-bold text-white ${roomChip(l.room)}`}>{l.room.name}</span>
+              <span className="min-w-0 flex-1 text-lg font-bold leading-snug text-rose-700">
+                {t("{days} only", { days: l.nights.map(nightWord).join(" & ") })}
+              </span>
+              <span className="shrink-0 text-3xl font-extrabold tracking-tight text-rose-600">{t("${rate}/night", { rate: l.price })}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-rose-200 bg-rose-50 px-3 py-1.5">
