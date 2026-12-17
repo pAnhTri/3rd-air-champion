@@ -1,0 +1,28 @@
+// German for TiBook's public room pages (/rooms, served by the backend) and
+// the cancellation deadline as a date. See index.ts.
+
+export const pages: Record<string, string> = {
+  "Free cancellation until the end of {date} (Pacific time).": "Kostenlose Stornierung bis einschließlich {date} (Pazifikzeit).",
+  "50% refund if cancelled by the end of {date}; no refund after that.": "50 % Rückerstattung bei Stornierung bis einschließlich {date}; danach keine Rückerstattung.",
+  "No refund after that.": "Danach keine Rückerstattung.",
+  "50% refund if cancelled by the end of {date} (Pacific time); no refund after that.": "50 % Rückerstattung bei Stornierung bis einschließlich {date} (Pazifikzeit); danach keine Rückerstattung.",
+  "This stay starts in under {half} days, so cancelling it now would not be refunded.": "Dieser Aufenthalt beginnt in weniger als {half} Tagen, eine Stornierung jetzt würde also nicht erstattet.",
+  "{room} at TT House": "{room} im TT House",
+  "Private room · own bathroom": "Privatzimmer · eigenes Bad",
+  "Private room · shared bathroom": "Privatzimmer · Gemeinschaftsbad",
+  "In the room": "Im Zimmer",
+  "Shared by every room": "Für alle Zimmer",
+  "For a check-in on {date}:": "Bei einem Check-in am {date}:",
+  "Check your dates": "Deine Reisedaten prüfen",
+  "Check these dates": "Diese Daten prüfen",
+  "{room} is free every night from check-in {in} to check-out {out}.": "{room} ist jede Nacht frei, vom Check-in am {in} bis zum Check-out am {out}.",
+  "{room} is taken on {nights}.": "{room} ist in diesen Nächten belegt: {nights}.",
+  "About {range} for the whole stay.": "Etwa {range} für den ganzen Aufenthalt.",
+  "Ask to book on TiBook": "Auf TiBook Buchung anfragen",
+  "Other rooms": "Weitere Zimmer",
+  "The rooms at TT House": "Die Zimmer im TT House",
+  "Five private rooms in a house in Silicon Valley, California, where the host lives.": "Fünf Privatzimmer in einem Haus im Silicon Valley, Kalifornien, in dem der Gastgeber selbst wohnt.",
+  "The street address is sent once {host} confirms your stay.": "Die Adresse bekommst du, sobald {host} deinen Aufenthalt bestätigt.",
+  "Pick a check-in from today on, for up to {n} nights.": "Wähle einen Check-in ab heute, für höchstens {n} Nächte.",
+  "For AI assistants": "Für KI-Assistenten",
+};

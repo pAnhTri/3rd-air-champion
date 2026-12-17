@@ -14,3 +14,366 @@
 body {
   margin: 0;
 }
+
+/*
+ * Modal / panel scale.
+ *
+ * Design rule for every TiMag modal: a modal is NOT a container to fit as many
+ * rows into as possible. Each item gets as much size as it needs to catch the
+ * eye; if that means fewer fit on screen, the host scrolls. Cindy reads these on
+ * a phone, next to a calendar whose own type is drag-scaled large.
+ *
+ * Two knobs, both leaning on how Tailwind v4 compiles its utilities:
+ *   --type-scale   `text-sm` → `font-size: var(--text-sm)`, so re-declaring the
+ *                  step variables scales all text beneath this wrapper. The
+ *                  built-in line heights are unitless ratios and follow on
+ *                  their own.
+ *   --space-scale  `p-4` → `padding: calc(var(--spacing) * 4)`, so re-declaring
+ *                  --spacing opens up every padding, margin, gap and box (and
+ *                  with them every tap target) in one go.
+ *
+ * No per-element edits, no specificity fight. Turn a knob here and every modal
+ * moves together.
+ */
+.modal-type,
+.tibook-type,
+.tibook-type-lg {
+  --spacing: calc(0.25rem * var(--space-scale));
+
+  --text-xs: calc(0.75rem * var(--type-scale));
+  --text-sm: calc(0.875rem * var(--type-scale));
+  --text-base: calc(1rem * var(--type-scale));
+  --text-lg: calc(1.125rem * var(--type-scale));
+  --text-xl: calc(1.25rem * var(--type-scale));
+  --text-2xl: calc(1.5rem * var(--type-scale));
+  --text-3xl: calc(1.875rem * var(--type-scale));
+}
+
+/* TiMag: the host, many times a day, beside a drag-scaled calendar. */
+.modal-type {
+  --type-scale: 1.25;
+  --space-scale: 1.25;
+}
+
+/*
+ * TiBook: the same rule, its own knob.
+ *
+ * A guest meets these screens once, on their own phone, with none of the
+ * host's familiarity to fall back on — so the type goes up with TiMag's. The
+ * spacing knob is turned less far, because TiBook's sheets sit over a calendar
+ * whose geometry they must not push around, and its cards are already generous.
+ */
+.tibook-type {
+  --type-scale: 1.2;
+  --space-scale: 1.12;
+}
+
+/*
+ * One step up, for the screens a guest fills in rather than glances at.
+ *
+ * Declared AFTER .tibook-type so that an element carrying both lands here —
+ * class order in the attribute is irrelevant, source order decides. Spacing is
+ * left at the TiBook value on purpose: this is about reading and typing, not
+ * about pushing the form taller than the phone.
+ */
+.tibook-type-lg {
+  --type-scale: 1.35;
+  --space-scale: 1.12;
+}
+
+/*
+ * Arbitrary sizes (`text-[11px]`) compile to a literal, not a variable, so they
+ * can't ride the block above and have to be restated. Same knob drives them.
+ */
+.modal-type .text-\[8px\],
+.tibook-type .text-\[8px\] {
+  font-size: calc(8px * var(--type-scale));
+}
+.modal-type .text-\[9px\],
+.tibook-type .text-\[9px\] {
+  font-size: calc(9px * var(--type-scale));
+}
+.modal-type .text-\[10px\],
+.tibook-type .text-\[10px\] {
+  font-size: calc(10px * var(--type-scale));
+}
+.modal-type .text-\[11px\],
+.tibook-type .text-\[11px\] {
+  font-size: calc(11px * var(--type-scale));
+}
+.modal-type .text-\[12px\],
+.tibook-type .text-\[12px\] {
+  font-size: calc(12px * var(--type-scale));
+}
+.modal-type .text-\[13px\],
+.tibook-type .text-\[13px\] {
+  font-size: calc(13px * var(--type-scale));
+}
+
+/*
+ * TiBook type floor: nothing below 12px, before scaling.
+ *
+ * Declared after the block above so it wins for the smallest steps. Those
+ * literals were picked for TiMag, where the host knows what every row says and
+ * a 10px label is a reminder. A guest reads TiBook once — their check-in code,
+ * their total, the house rules — on their own phone, often standing in a
+ * hallway, with nothing memorised. Scaling a 10px label to 12px still leaves it
+ * the smallest thing on a screen it may be the most important thing on, so the
+ * floor is lifted rather than merely multiplied.
+ */
+.tibook-type .text-\[8px\],
+.tibook-type .text-\[9px\],
+.tibook-type .text-\[10px\],
+.tibook-type .text-\[11px\],
+.tibook-type-lg .text-\[8px\],
+.tibook-type-lg .text-\[9px\],
+.tibook-type-lg .text-\[10px\],
+.tibook-type-lg .text-\[11px\] {
+  font-size: calc(12px * var(--type-scale));
+}
+
+/*
+ * TiBook vivid skin — the shape and motion half of the Gen Z look.
+ *
+ * Colour is handled by tokens in TiBookThemeContext, because components already
+ * read colour from there. Corner radius and motion are not tokens: they are set
+ * by ~200 literal `rounded-*` classes across the TiBook tree, and threading a
+ * radius prop through all of them to support one skin is a bad trade.
+ *
+ * So the same knob the type scale above uses works here. Tailwind v4 compiles
+ * `rounded-xl` to `border-radius: var(--radius-xl)`, so redeclaring the radius
+ * steps on this wrapper opens every corner beneath it in one go — no per-element
+ * edits, no specificity fight, and classic is untouched because it never carries
+ * this class.
+ *
+ * The floor matters as much as the ceiling: rounded-full stays a circle (it is a
+ * literal 3.4e38px, not a variable), and the small steps are lifted less than
+ * the large ones so a 4px badge corner does not become a lozenge.
+ */
+.tibook-vibe-vivid {
+  /*
+   * Inherited text colour, which is the one thing no token could reach.
+   *
+   * A heading written as <h2 className="text-lg font-bold"> has no colour class
+   * at all -- it inherits, and what it inherited was the browser default, which
+   * is near-black. That was invisible against a slate-900 sheet, and it hit the
+   * headings first: "Your Dates" at the top of the request form was a black
+   * heading on a black panel. Every element that DOES name a colour still wins
+   * over this, so the room name on a bright ribbon stays near-black.
+   */
+  color: rgb(241 245 249); /* slate-100 */
+
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.75rem;
+  --radius-3xl: 2rem;
+  --radius-4xl: 2.5rem;
+}
+
+/*
+ * The neon wash behind the app.
+ *
+ * Only ever visible where no panel paints over it, which is not much now that
+ * the panels are dark too. It is what keeps the edges and any gap between them
+ * from being flat black.
+ */
+.tibook-vibe-vivid-backdrop {
+  background-color: #020617;
+  background-image:
+    radial-gradient(60rem 40rem at 15% -10%, rgb(217 70 239 / 0.30), transparent 60%),
+    radial-gradient(50rem 35rem at 95% 5%, rgb(34 211 238 / 0.25), transparent 60%),
+    radial-gradient(45rem 45rem at 50% 110%, rgb(139 92 246 / 0.25), transparent 60%);
+}
+
+/*
+ * A slow drift across the primary action, so the gradient reads as alive rather
+ * than as a static two-tone fill. 8s and 200% wide: fast enough to notice on a
+ * second look, slow enough that it is not competing with the calendar for
+ * attention while someone is picking nights.
+ */
+@keyframes tibook-vivid-drift {
+  0%   { background-position: 0% 50%; }
+  50%  { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.tibook-vivid-drift {
+  background-size: 200% 200%;
+  animation: tibook-vivid-drift 8s ease-in-out infinite;
+}
+
+/*
+ * Respect the system setting. A moving gradient behind a booking form is
+ * exactly the kind of motion someone turns this off to avoid, and the button
+ * loses nothing by holding still — it is still a gradient.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .tibook-vivid-drift {
+    animation: none;
+  }
+}
+
+/*
+ * The sheen across TiBook's credit ribbon (GuestCreditRibbon). It sweeps once
+ * and then rests for most of the cycle: a shine that never stops reads as a
+ * loading bar, and the guest is not waiting for anything.
+ */
+@keyframes tibook-credit-shine {
+  0%   { transform: translateX(-120%) skewX(-20deg); }
+  25%  { transform: translateX(360%) skewX(-20deg); }
+  100% { transform: translateX(360%) skewX(-20deg); }
+}
+
+.tibook-credit-shine {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transform: translateX(-120%) skewX(-20deg);
+  animation: tibook-credit-shine 5s ease-in-out 1s infinite;
+}
+
+/* Gold still says it without the movement. */
+@media (prefers-reduced-motion: reduce) {
+  .tibook-credit-shine {
+    animation: none;
+    display: none;
+  }
+}
+
+/*
+ * The calendar grid draws its outer top and left borders as INLINE styles, and
+ * an inline style is not something a Tailwind class can reach. So the line
+ * colour is a variable: the token gridLine dresses the per-cell borders, and
+ * this dresses the two the grid draws itself. Both have to move together or the
+ * frame around the month is a different colour from the lines inside it.
+ */
+:root {
+  --tibook-grid-line: #d1d5db; /* gray-300 */
+}
+
+.tibook-vibe-vivid {
+  --tibook-grid-line: #334155; /* slate-700 */
+}
+
+/*
+ * Today lost its ring when the calendar went dark: it is drawn as a 5px
+ * slate-950 border, which was a strong mark on white and is invisible on a
+ * slate-900 grid.
+ *
+ * Overridden here rather than in calendarStyle.css because that file is shared
+ * with TiMag's calendar, where the dark ring is correct and this skin does not
+ * exist.
+ */
+.tibook-vibe-vivid .react-calendar__custom_tile_today::after {
+  border-color: rgb(241 245 249); /* slate-100 */
+}
+
+/*
+ * The one-time nudge on the look button.
+ *
+ * A slow breath rather than a ping: it has to be noticeable in the corner of
+ * the eye while a guest is reading the room cards, without competing with the
+ * calendar for attention. It runs only while the nudge is up, and only for a
+ * guest who has never opened the menu.
+ */
+@keyframes tibook-attention {
+  0%, 100% { transform: scale(1); opacity: 0.35; }
+  50%      { transform: scale(1.35); opacity: 0; }
+}
+
+.tibook-attention {
+  animation: tibook-attention 2s ease-out infinite;
+}
+
+/*
+ * Same bargain as the gradient drift: a guest who has asked for less motion
+ * still gets the nudge, it just holds still.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .tibook-attention {
+    animation: none;
+    opacity: 0.25;
+  }
+}
+
+/*
+ * The sheen on a room chip in the neon skin.
+ *
+ * background-IMAGE, so it layers over whatever background-COLOUR the room
+ * carries without needing to know it — the one part of the neon treatment that
+ * works for a colour nobody has seen yet, straight off a room record.
+ *
+ * The glow beside it is a real box-shadow rather than a blurred pseudo-element:
+ * a pseudo behind the chip has to be given a negative z-index, and it then
+ * paints behind the nearest ancestor that has a background of its own, which on
+ * a card is most of them. A shadow has no such argument with the stack.
+ */
+.tibook-room-neon {
+  background-image: linear-gradient(
+    135deg,
+    rgb(255 255 255 / 0.32),
+    rgb(255 255 255 / 0) 58%
+  );
+}
+
+/*
+ * The same sheen for a stay ribbon, run top-to-bottom.
+ *
+ * A ribbon is drawn as several elements laid end to end — an AM cap, the whole
+ * days, a PM start — so a diagonal gradient restarts at every seam and a
+ * three-night stay came out banded. Vertical is identical at every x, so the
+ * seams vanish and the bar reads as one lit tube.
+ */
+.tibook-room-neon-bar {
+  background-image: linear-gradient(
+    to bottom,
+    rgb(255 255 255 / 0.34),
+    rgb(255 255 255 / 0) 62%
+  );
+}
+
+/*
+ * The same tube stood upright: the day-by-day list's stay bar, one piece per
+ * row. Its seams run ACROSS it, so the rule above banded it at the top of
+ * every night. Lit from the side instead, identical at every y.
+ */
+.tibook-room-neon-vbar {
+  background-image: linear-gradient(
+    to right,
+    rgb(255 255 255 / 0.34),
+    rgb(255 255 255 / 0) 62%
+  );
+}
+
+/*
+ * The three dots in a "someone is typing" bubble.
+ *
+ * A wave rather than a blink: each dot is the same animation offset by a beat,
+ * which reads as a person mid-sentence instead of as something loading. 1.2s is
+ * roughly a relaxed typing rhythm — fast enough to look live, slow enough not to
+ * jitter in the corner of the eye while somebody is reading the message above it.
+ */
+@keyframes tibook-typing-dot {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.35; }
+  30%           { transform: translateY(-4px); opacity: 1; }
+}
+
+.tibook-typing-dot {
+  animation: tibook-typing-dot 1.2s ease-in-out infinite;
+}
+.tibook-typing-dot:nth-child(2) { animation-delay: 0.15s; }
+.tibook-typing-dot:nth-child(3) { animation-delay: 0.3s; }
+
+/*
+ * Same bargain as the gradient drift and the look nudge: someone who has asked
+ * for less motion still gets the bubble, it just holds still. The dots keep a
+ * mid opacity so it still reads as "there is something here", rather than
+ * freezing on whichever frame the animation happened to stop at.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .tibook-typing-dot {
+    animation: none;
+    opacity: 0.6;
+  }
+}

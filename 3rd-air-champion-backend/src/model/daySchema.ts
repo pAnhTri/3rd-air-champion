@@ -16,15 +16,53 @@ const daySchema = new mongoose.Schema(
       {
         alias: { type: String, default: "" },
         notes: { type: String, default: "" },
+        earlyCheckin: { type: Boolean, default: false },
+        lateCheckout: { type: Boolean, default: false },
+        // A third special request beside the two check-in ones. Stored per
+        // booking rather than per guest: the same guest may want it one stay
+        // and not the next.
+        sofaBed: { type: Boolean, default: false },
+        // Anything else the room must be made ready with, in the host's words
+        // ("comforter cover free of detergent odor"). Per STAY, on every night
+        // like sofaBed — not `notes`, which is copied onto every booking the
+        // guest has in that room and so cannot say "this stay". It goes to
+        // the cleaner in TiWork: a request only the host knows about is one
+        // nobody prepares (host, 2026-11-24).
+        specialRequest: { type: String, default: "" },
         room: { type: mongoose.Schema.ObjectId, ref: "Room" },
         guest: { type: mongoose.Schema.ObjectId, ref: "Guest" },
         price: { type: Number, default: "0" },
+        // "yyyy-MM-dd" the booking was created. Set on bookings made from now on;
+        // bookings that predate this field simply have "".
+        bookedOn: { type: String, default: "" },
         airbnbPrice: { type: Number, default: 0 },
+        // Per-stay extra charges (parking, cleaning, cancellation, etc.) for
+        // direct guests — copied onto every night of the stay like airbnbPrice,
+        // counted ONCE in totals. amount may be negative for a discount.
+        fees: [
+          {
+            label: { type: String, default: "" },
+            amount: { type: Number, default: 0 },
+          },
+        ],
         description: { type: String, default: "" },
+        // The AirBnB code of a stay entered by hand. It cannot go in `description`:
+        // a reservation link there marks a stay as the feed's, and the sync would
+        // delete it for being absent from the feed. Upper case. Per STAY, on every
+        // night. A feed stay has its code in `description` and leaves this "".
+        confirmationCode: { type: String, default: "" },
         duration: { type: Number, default: 1 },
         numberOfGuests: { type: Number, default: 0 },
         startDate: { type: Date },
         endDate: { type: Date },
+        airbnbBlocked: { type: Boolean, default: false },
+        reserved: { type: Boolean, default: false },
+        // yyyy-MM-dd the GUEST said they would send payment, for a held
+        // (reserved) stay. Their answer to "when will you pay?", kept so a hold
+        // is a promise with a date on it rather than an open-ended hope — and so
+        // a lapsed one can be seen. "" until asked. Per STAY: copied onto every
+        // night like airbnbPrice and fees, read from the start night.
+        expectedPayDate: { type: String, default: "" },
       },
     ],
     blockedRooms: [{ type: mongoose.Schema.ObjectId, ref: "Room" }],

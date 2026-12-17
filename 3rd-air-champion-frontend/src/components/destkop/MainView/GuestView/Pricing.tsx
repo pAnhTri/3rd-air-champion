@@ -1,17 +1,19 @@
-import {
+﻿import {
   useForm,
   Controller,
   useFieldArray,
   SubmitHandler,
 } from "react-hook-form";
+
 import { zodResolver } from "@hookform/resolvers/zod";
 import { bookingType } from "../../../../util/types/bookingType";
 import { roomType } from "../../../../util/types/roomType";
 import {
   pricingZodObject,
   pricingZodSchema,
-} from "../../../../util/zodPricing";
+} from "./zodPricing";
 import PricingDropdown from "./PricingDropdown";
+import RoomBadge from "../../../shared/RoomBadge";
 
 interface PricingProps {
   booking: bookingType;
@@ -34,8 +36,7 @@ const Pricing = ({
   onPricingUpdate,
   setIsEditing,
 }: PricingProps) => {
-  // Initialize React Hook Form
-  const { control, handleSubmit } = useForm<pricingZodSchema>({
+  const { control, handleSubmit, reset } = useForm<pricingZodSchema>({
     resolver: zodResolver(pricingZodObject),
     defaultValues: {
       pricing: rooms.map((room) => {
@@ -55,27 +56,43 @@ const Pricing = ({
     name: "pricing",
   });
 
+
   const onSubmit: SubmitHandler<pricingZodSchema> = (data) => {
     const updatedPricing = data.pricing.map((pricing) => ({
       ...pricing,
       guest: booking.guest.id,
     }));
 
-    console.log("Updated Pricing:", updatedPricing);
     onPricingUpdate(updatedPricing);
-    setIsEditing(false); // Exit edit mode after saving
+    reset(data);
+    setIsEditing(false);
   };
 
   return (
     <div>
-      {isEditing ? (
+      <div className="flex items-center gap-2">
+        <label className="font-semibold">Pricing ($USD):</label>
+        {!isEditing && (
+          <>
+            <PricingDropdown fields={fields} rooms={rooms} />
+            <button
+              className="bg-blue-500 text-white px-2 py-1 rounded-md text-sm"
+              onClick={() => setIsEditing(true)}
+            >
+              Edit
+            </button>
+          </>
+        )}
+      </div>
+
+      {isEditing && (
         <form
           onSubmit={handleSubmit(onSubmit)}
           className="flex flex-col space-y-1 py-1"
         >
           {fields.map((field, index) => (
             <div key={field.id} className="flex items-center space-x-4">
-              <span className="basis-1/3">{rooms[index].name}:</span>
+              <RoomBadge room={rooms[index]} rooms={rooms} />
               <Controller
                 name={`pricing.${index}.price`}
                 control={control}
@@ -120,16 +137,6 @@ const Pricing = ({
             </button>
           </div>
         </form>
-      ) : (
-        <div className="flex w-full justify-between items-center space-x-2 py-1">
-          <button
-            className="bg-blue-500 text-white px-2 py-1 rounded-md"
-            onClick={() => setIsEditing(true)}
-          >
-            Edit Pricing
-          </button>
-          <PricingDropdown fields={fields} rooms={rooms} />
-        </div>
       )}
     </div>
   );

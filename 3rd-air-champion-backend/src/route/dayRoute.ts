@@ -26,7 +26,15 @@ router.get("/get", async (req: Request, res: any) => {
               alias
               price
               airbnbPrice
+              fees {
+                label
+                amount
+              }
               notes
+              earlyCheckin
+              lateCheckout
+              sofaBed
+              specialRequest
               guest {
                 id
                 name
@@ -36,6 +44,7 @@ router.get("/get", async (req: Request, res: any) => {
                 numberOfGuests
                 returning
                 notes
+                character
                 host
                 pricing {
                   id
@@ -54,6 +63,10 @@ router.get("/get", async (req: Request, res: any) => {
               numberOfGuests
               startDate
               endDate
+              reserved
+              expectedPayDate
+              bookedOn
+              confirmationCode
             }
           }
         }`;
@@ -136,13 +149,22 @@ router.post("/get/host", async (req: Request, res: any) => {
               id
               name
               price
+              color
             }
             bookings {
               id
               alias
               price
               airbnbPrice
+              fees {
+                label
+                amount
+              }
               notes
+              earlyCheckin
+              lateCheckout
+              sofaBed
+              specialRequest
               guest {
                 id
                 name
@@ -152,6 +174,7 @@ router.post("/get/host", async (req: Request, res: any) => {
                 numberOfGuests
                 returning
                 notes
+                character
                 host
                 pricing {
                   id
@@ -164,12 +187,19 @@ router.post("/get/host", async (req: Request, res: any) => {
                 host
                 name
                 price
+                roomCode
+                color
               }
               description
               duration
               numberOfGuests
               startDate
               endDate
+              reserved
+              expectedPayDate
+              bookedOn
+              confirmationCode
+              airbnbBlocked
             }
           }
         }`;
@@ -213,6 +243,33 @@ router.post("/get/airbnb/count", async (req: Request, res: any) => {
     })
     .catch((error: any) => {
       // Handle errors from the helper function
+      res.status(500).json({ error: error.message });
+    });
+});
+
+router.post("/get/guest/count", async (req: Request, res: any) => {
+  if (!("user" in req))
+    return res.status(401).json({ error: "Invalid or expired token" });
+
+  const { calendarId } = req.body;
+
+  const query = `
+        query GuestBookingCount($calendarId: String!) {
+          guestBookingCount(calendarId: $calendarId) {
+            GuestId
+            DistinctStartDateCount
+            FirstStayDate
+          }
+        }`;
+
+  sendGraphQLRequest(query, { calendarId })
+    .then((result: any) => {
+      if (result.errors) {
+        return res.status(400).json({ errors: result.errors[0].message });
+      }
+      res.status(200).json(result.data.guestBookingCount);
+    })
+    .catch((error: any) => {
       res.status(500).json({ error: error.message });
     });
 });
@@ -354,16 +411,200 @@ router.post("/unblock/range", async (req: Request, res: any) => {
     });
 });
 
+router.post("/block/room", async (req: Request, res: any) => {
+  if (!("user" in req))
+    return res.status(401).json({ error: "Invalid or expired token" });
+
+  const { calendar, room, date, duration } = req.body;
+
+  const query = `
+    mutation BlockRoom($calendar: String!, $room: String!, $date: String!, $duration: Int!) {
+      blockRoom(calendar: $calendar, room: $room, date: $date, duration: $duration) {
+        id
+        calendar
+        date
+        isAirBnB
+        isBlocked
+        blockedRooms {
+          id
+          name
+          color
+          host
+          price
+        }
+        bookings {
+          id
+          alias
+          price
+          airbnbPrice
+          fees {
+            label
+            amount
+          }
+          notes
+          earlyCheckin
+          lateCheckout
+          sofaBed
+          specialRequest
+          airbnbBlocked
+          guest {
+            id
+            name
+            alias
+            email
+            phone
+            numberOfGuests
+            returning
+            notes
+            character
+            host
+            pricing { id price room }
+          }
+          room { id host name price roomCode color }
+          duration
+          numberOfGuests
+          startDate
+          endDate
+          reserved
+          expectedPayDate
+          bookedOn
+          confirmationCode
+        }
+      }
+    }`;
+
+  sendGraphQLRequest(query, { calendar, room, date, duration })
+    .then((result: any) => {
+      if (result.errors) {
+        return res.status(400).json({ errors: result.errors[0].message });
+      }
+      res.status(200).json(result.data.blockRoom);
+    })
+    .catch((error: any) => {
+      res.status(500).json({ error: error.message });
+    });
+});
+
+router.post("/unblock/room", async (req: Request, res: any) => {
+  if (!("user" in req))
+    return res.status(401).json({ error: "Invalid or expired token" });
+
+  const { calendar, room, date, duration } = req.body;
+
+  const query = `
+    mutation UnblockRoom($calendar: String!, $room: String!, $date: String!, $duration: Int!) {
+      unblockRoom(calendar: $calendar, room: $room, date: $date, duration: $duration) {
+        id
+        calendar
+        date
+        isAirBnB
+        isBlocked
+        blockedRooms {
+          id
+          name
+          color
+          host
+          price
+        }
+        bookings {
+          id
+          alias
+          price
+          airbnbPrice
+          fees {
+            label
+            amount
+          }
+          notes
+          earlyCheckin
+          lateCheckout
+          sofaBed
+          specialRequest
+          airbnbBlocked
+          guest {
+            id
+            name
+            alias
+            email
+            phone
+            numberOfGuests
+            returning
+            notes
+            character
+            host
+            pricing { id price room }
+          }
+          room { id host name price roomCode color }
+          duration
+          numberOfGuests
+          startDate
+          endDate
+          reserved
+          expectedPayDate
+          bookedOn
+          confirmationCode
+        }
+      }
+    }`;
+
+  sendGraphQLRequest(query, { calendar, room, date, duration })
+    .then((result: any) => {
+      if (result.errors) {
+        return res.status(400).json({ errors: result.errors[0].message });
+      }
+      res.status(200).json(result.data.unblockRoom);
+    })
+    .catch((error: any) => {
+      res.status(500).json({ error: error.message });
+    });
+});
+
+router.get("/available-rooms", async (req: Request, res: any) => {
+  if (!("user" in req))
+    return res.status(401).json({ error: "Invalid or expired token" });
+
+  const { calendar, date, duration } = req.query as {
+    calendar: string;
+    date: string;
+    duration: string;
+  };
+
+  const query = `
+    query AvailableRooms($calendar: String!, $date: String!, $duration: Int!) {
+      availableRooms(calendar: $calendar, date: $date, duration: $duration) {
+        id
+        name
+        price
+        roomCode
+      }
+    }`;
+
+  sendGraphQLRequest(query, {
+    calendar,
+    date,
+    duration: parseInt(duration, 10),
+  })
+    .then((result: any) => {
+      if (result.errors) {
+        return res.status(400).json({ errors: result.errors[0].message });
+      }
+      res.status(200).json(result.data.availableRooms);
+    })
+    .catch((error: any) => {
+      res.status(500).json({ error: error.message });
+    });
+});
+
 router.post("/book/range", async (req: Request, res: any) => {
   if (!("user" in req))
     return res.status(401).json({ error: "Invalid or expired token" });
 
-  const { calendar, date, guest, isAirBnB, numberOfGuests, room, duration } =
+  const { calendar, date, guest, isAirBnB, numberOfGuests, room, duration, reserved } =
     req.body;
 
   const query = `
-        mutation BookDays($calendar: String!, $date: String!, $guest: String!, $isAirBnB: Boolean!, $numberOfGuests: Int!, $room: String!, $duration: Int!) {
-          bookDays(calendar: $calendar, date: $date, guest: $guest, isAirBnB: $isAirBnB, numberOfGuests: $numberOfGuests, room: $room, duration: $duration) {
+        mutation BookDays($calendar: String!, $date: String!, $guest: String!, $isAirBnB: Boolean!, $numberOfGuests: Int!, $room: String!, $duration: Int!, $reserved: Boolean) {
+          bookDays(calendar: $calendar, date: $date, guest: $guest, isAirBnB: $isAirBnB, numberOfGuests: $numberOfGuests, room: $room, duration: $duration, reserved: $reserved) {
             id
             calendar
             date
@@ -379,8 +620,16 @@ router.post("/book/range", async (req: Request, res: any) => {
               id
               alias
               notes
+              earlyCheckin
+              lateCheckout
+              sofaBed
+              specialRequest
               price
               airbnbPrice
+              fees {
+                label
+                amount
+              }
               guest {
                 id
                 alias
@@ -390,6 +639,7 @@ router.post("/book/range", async (req: Request, res: any) => {
                 numberOfGuests
                 returning
                 notes
+                character
                 host
                 pricing {
                   id
@@ -408,6 +658,10 @@ router.post("/book/range", async (req: Request, res: any) => {
               numberOfGuests
               startDate
               endDate
+              reserved
+              expectedPayDate
+              bookedOn
+              confirmationCode
             }
           }
         }`;
@@ -420,6 +674,7 @@ router.post("/book/range", async (req: Request, res: any) => {
     numberOfGuests,
     room,
     duration,
+    reserved: reserved ?? false,
   })
     .then((result: any) => {
       if (result.errors) {
@@ -429,8 +684,10 @@ router.post("/book/range", async (req: Request, res: any) => {
       res.status(200).json(result.data.bookDays);
     })
     .catch((error: any) => {
-      // Handle errors from the helper function
-      res.status(500).json({ error: error.message });
+      // Surface the REAL reason under `errors` (the key the client reads) instead of
+      // a swallowed generic — and log it so pm2 captures the actual cause.
+      console.error("[book/range] failed:", error?.message || error);
+      res.status(500).json({ errors: error?.message || "Booking failed. Please try again." });
     });
 });
 
@@ -438,21 +695,32 @@ router.post("/update/booking/guest", async (req: Request, res: any) => {
   if (!("user" in req))
     return res.status(401).json({ error: "Invalid or expired token" });
 
-  const { id, alias, notes, numberOfGuests } = req.body;
+  const { id, alias, notes, earlyCheckin, lateCheckout, sofaBed, specialRequest, numberOfGuests, confirmationCode } = req.body;
 
   const variables: {
     id: string;
     alias?: string;
     notes?: string;
+    earlyCheckin?: boolean;
+    lateCheckout?: boolean;
+    sofaBed?: boolean;
+    specialRequest?: string;
     numberOfGuests?: number;
+    confirmationCode?: string;
   } = { id };
+  // Not truthiness: "" is the host clearing a code they typed wrong.
+  if (confirmationCode !== undefined) variables.confirmationCode = confirmationCode;
   if (alias) variables.alias = alias;
   if (notes) variables.notes = notes;
+  if (earlyCheckin !== undefined) variables.earlyCheckin = earlyCheckin;
+  if (lateCheckout !== undefined) variables.lateCheckout = lateCheckout;
+  if (sofaBed !== undefined) variables.sofaBed = sofaBed;
+  if (specialRequest !== undefined) variables.specialRequest = String(specialRequest);
   if (numberOfGuests) variables.numberOfGuests = numberOfGuests;
 
   const query = `
-        mutation UpdateBookingGuest($id: String!, $alias: String, $notes: String, $numberOfGuests: Int) {
-          updateBookingGuest(_id: $id, alias: $alias, notes: $notes, numberOfGuests: $numberOfGuests) {
+        mutation UpdateBookingGuest($id: String!, $alias: String, $notes: String, $earlyCheckin: Boolean, $lateCheckout: Boolean, $sofaBed: Boolean, $specialRequest: String, $numberOfGuests: Int, $confirmationCode: String) {
+          updateBookingGuest(_id: $id, alias: $alias, notes: $notes, earlyCheckin: $earlyCheckin, lateCheckout: $lateCheckout, sofaBed: $sofaBed, specialRequest: $specialRequest, numberOfGuests: $numberOfGuests, confirmationCode: $confirmationCode) {
             id
             calendar
             date
@@ -468,8 +736,16 @@ router.post("/update/booking/guest", async (req: Request, res: any) => {
               id
               alias
               notes
+              earlyCheckin
+              lateCheckout
+              sofaBed
+              specialRequest
               price
               airbnbPrice
+              fees {
+                label
+                amount
+              }
               guest {
                 id
                 name
@@ -479,6 +755,7 @@ router.post("/update/booking/guest", async (req: Request, res: any) => {
                 numberOfGuests
                 returning
                 notes
+                character
                 host
                 pricing {
                   id
@@ -497,6 +774,10 @@ router.post("/update/booking/guest", async (req: Request, res: any) => {
               numberOfGuests
               startDate
               endDate
+              reserved
+              expectedPayDate
+              bookedOn
+              confirmationCode
             }
           }
         }`;
@@ -539,8 +820,16 @@ router.post("/update/booking/airbnb-price", async (req: Request, res: any) => {
               id
               alias
               notes
+              earlyCheckin
+              lateCheckout
+              sofaBed
+              specialRequest
               price
               airbnbPrice
+              fees {
+                label
+                amount
+              }
               guest {
                 id
                 name
@@ -550,6 +839,7 @@ router.post("/update/booking/airbnb-price", async (req: Request, res: any) => {
                 numberOfGuests
                 returning
                 notes
+                character
                 host
                 pricing {
                   id
@@ -568,6 +858,10 @@ router.post("/update/booking/airbnb-price", async (req: Request, res: any) => {
               numberOfGuests
               startDate
               endDate
+              reserved
+              expectedPayDate
+              bookedOn
+              confirmationCode
             }
           }
         }`;
@@ -578,6 +872,88 @@ router.post("/update/booking/airbnb-price", async (req: Request, res: any) => {
         return res.status(400).json({ errors: result.errors[0].message });
       }
       res.status(200).json(result.data.updateBookingAirbnbPrice);
+    })
+    .catch((error: any) => {
+      res.status(500).json({ error: error.message });
+    });
+});
+
+router.post("/update/booking/fees", async (req: Request, res: any) => {
+  if (!("user" in req))
+    return res.status(401).json({ error: "Invalid or expired token" });
+
+  const { id, fees } = req.body;
+
+  const query = `
+        mutation UpdateBookingFees($id: String!, $fees: [FeeInput!]!) {
+          updateBookingFees(_id: $id, fees: $fees) {
+            id
+            calendar
+            date
+            isAirBnB
+            isBlocked
+            blockedRooms {
+              host
+              id
+              name
+              price
+            }
+            bookings {
+              id
+              alias
+              notes
+              earlyCheckin
+              lateCheckout
+              sofaBed
+              specialRequest
+              price
+              airbnbPrice
+              fees {
+                label
+                amount
+              }
+              guest {
+                id
+                name
+                alias
+                email
+                phone
+                numberOfGuests
+                returning
+                notes
+                character
+                host
+                pricing {
+                  id
+                  price
+                  room
+                }
+              }
+              room {
+                id
+                host
+                name
+                price
+              }
+                description
+              duration
+              numberOfGuests
+              startDate
+              endDate
+              reserved
+              expectedPayDate
+              bookedOn
+              confirmationCode
+            }
+          }
+        }`;
+
+  sendGraphQLRequest(query, { id, fees })
+    .then((result: any) => {
+      if (result.errors) {
+        return res.status(400).json({ errors: result.errors[0].message });
+      }
+      res.status(200).json(result.data.updateBookingFees);
     })
     .catch((error: any) => {
       res.status(500).json({ error: error.message });
@@ -608,8 +984,16 @@ router.post("/update/unbook/guest", async (req: Request, res: any) => {
               id
               alias
               notes
+              earlyCheckin
+              lateCheckout
+              sofaBed
+              specialRequest
               price
               airbnbPrice
+              fees {
+                label
+                amount
+              }
               guest {
                 id
                 name
@@ -619,6 +1003,7 @@ router.post("/update/unbook/guest", async (req: Request, res: any) => {
                 numberOfGuests
                 returning
                 notes
+                character
                 host
                 pricing {
                   id
@@ -637,6 +1022,10 @@ router.post("/update/unbook/guest", async (req: Request, res: any) => {
               numberOfGuests
               startDate
               endDate
+              reserved
+              expectedPayDate
+              bookedOn
+              confirmationCode
             }
           }
         }`;
@@ -651,6 +1040,345 @@ router.post("/update/unbook/guest", async (req: Request, res: any) => {
     })
     .catch((error: any) => {
       // Handle errors from the helper function
+      res.status(500).json({ error: error.message });
+    });
+});
+
+router.post("/update/booking/airbnb-blocked", async (req: Request, res: any) => {
+  if (!("user" in req))
+    return res.status(401).json({ error: "Invalid or expired token" });
+
+  const { id, blocked } = req.body;
+
+  const query = `
+        mutation MarkAirBnBBlocked($id: String!, $blocked: Boolean!) {
+          markAirBnBBlocked(_id: $id, blocked: $blocked) {
+            id
+            calendar
+            date
+            isAirBnB
+            isBlocked
+            blockedRooms {
+              host
+              id
+              name
+              price
+            }
+            bookings {
+              id
+              alias
+              notes
+              earlyCheckin
+              lateCheckout
+              sofaBed
+              specialRequest
+              price
+              airbnbPrice
+              fees {
+                label
+                amount
+              }
+              airbnbBlocked
+              guest {
+                id
+                name
+                alias
+                email
+                phone
+                numberOfGuests
+                returning
+                notes
+                character
+                host
+                pricing {
+                  id
+                  price
+                  room
+                }
+              }
+              room {
+                id
+                host
+                name
+                price
+              }
+              description
+              duration
+              numberOfGuests
+              startDate
+              endDate
+              reserved
+              expectedPayDate
+              bookedOn
+              confirmationCode
+            }
+          }
+        }`;
+
+  sendGraphQLRequest(query, { id, blocked })
+    .then((result: any) => {
+      if (result.errors) {
+        return res.status(400).json({ errors: result.errors[0].message });
+      }
+      res.status(200).json(result.data.markAirBnBBlocked);
+    })
+    .catch((error: any) => {
+      res.status(500).json({ error: error.message });
+    });
+});
+
+// Flip a stay's reserved (soft hold) flag; returns the updated Day docs for the stay range.
+router.post("/update/booking/reserved", async (req: Request, res: any) => {
+  if (!("user" in req))
+    return res.status(401).json({ error: "Invalid or expired token" });
+
+  const { id, reserved } = req.body;
+
+  const query = `
+        mutation SetBookingReserved($id: String!, $reserved: Boolean!) {
+          setBookingReserved(_id: $id, reserved: $reserved) {
+            id
+            calendar
+            date
+            isAirBnB
+            isBlocked
+            blockedRooms {
+              host
+              id
+              name
+              price
+            }
+            bookings {
+              id
+              alias
+              notes
+              earlyCheckin
+              lateCheckout
+              sofaBed
+              specialRequest
+              price
+              airbnbPrice
+              fees {
+                label
+                amount
+              }
+              airbnbBlocked
+              guest {
+                id
+                name
+                alias
+                email
+                phone
+                numberOfGuests
+                returning
+                notes
+                character
+                host
+                pricing {
+                  id
+                  price
+                  room
+                }
+              }
+              room {
+                id
+                host
+                name
+                price
+              }
+              description
+              duration
+              numberOfGuests
+              startDate
+              endDate
+              reserved
+              expectedPayDate
+              bookedOn
+              confirmationCode
+            }
+          }
+        }`;
+
+  sendGraphQLRequest(query, { id, reserved })
+    .then((result: any) => {
+      if (result.errors) {
+        return res.status(400).json({ errors: result.errors[0].message });
+      }
+      res.status(200).json(result.data.setBookingReserved);
+    })
+    .catch((error: any) => {
+      res.status(500).json({ error: error.message });
+    });
+});
+
+// Soft-holds SOME nights of a stay by splitting it (resolver holdNights,
+// util/holdSplit). Returns the stay's Day docs, as the whole-stay hold does.
+router.post("/update/booking/hold-nights", async (req: Request, res: any) => {
+  if (!("user" in req))
+    return res.status(401).json({ error: "Invalid or expired token" });
+
+  const { id, nights } = req.body;
+  if (!id || !Array.isArray(nights) || nights.length === 0)
+    return res.status(400).json({ error: "Which stay, and which nights?" });
+
+  const query = `
+        mutation HoldNights($id: String!, $nights: [String!]!) {
+          holdNights(_id: $id, nights: $nights) {
+            id
+            calendar
+            date
+            isAirBnB
+            isBlocked
+            blockedRooms {
+              host
+              id
+              name
+              price
+            }
+            bookings {
+              id
+              alias
+              notes
+              earlyCheckin
+              lateCheckout
+              sofaBed
+              specialRequest
+              price
+              airbnbPrice
+              fees {
+                label
+                amount
+              }
+              airbnbBlocked
+              guest {
+                id
+                name
+                alias
+                email
+                phone
+                numberOfGuests
+                returning
+                notes
+                character
+                host
+                pricing {
+                  id
+                  price
+                  room
+                }
+              }
+              room {
+                id
+                host
+                name
+                price
+              }
+              description
+              duration
+              numberOfGuests
+              startDate
+              endDate
+              reserved
+              expectedPayDate
+              bookedOn
+              confirmationCode
+            }
+          }
+        }`;
+
+  sendGraphQLRequest(query, { id, nights })
+    .then((result: any) => {
+      if (result.errors) {
+        return res.status(400).json({ errors: result.errors[0].message });
+      }
+      res.status(200).json(result.data.holdNights);
+    })
+    .catch((error: any) => {
+      res.status(500).json({ error: error.message });
+    });
+});
+
+// Record when the GUEST said they would pay for a held stay. "" clears it back
+// to unasked. Returns the updated Day docs for the stay range.
+router.post("/update/booking/expected-pay-date", async (req: Request, res: any) => {
+  if (!("user" in req))
+    return res.status(401).json({ error: "Invalid or expired token" });
+
+  const { id, expectedPayDate } = req.body;
+
+  const query = `
+        mutation UpdateBookingExpectedPayDate($id: String!, $expectedPayDate: String!) {
+          updateBookingExpectedPayDate(_id: $id, expectedPayDate: $expectedPayDate) {
+            id
+            calendar
+            date
+            isAirBnB
+            isBlocked
+            blockedRooms {
+              host
+              id
+              name
+              price
+            }
+            bookings {
+              id
+              alias
+              notes
+              earlyCheckin
+              lateCheckout
+              sofaBed
+              specialRequest
+              price
+              airbnbPrice
+              fees {
+                label
+                amount
+              }
+              airbnbBlocked
+              guest {
+                id
+                name
+                alias
+                email
+                phone
+                numberOfGuests
+                returning
+                notes
+                character
+                host
+                pricing {
+                  id
+                  price
+                  room
+                }
+              }
+              room {
+                id
+                host
+                name
+                price
+              }
+              description
+              duration
+              numberOfGuests
+              startDate
+              endDate
+              reserved
+              expectedPayDate
+              bookedOn
+              confirmationCode
+            }
+          }
+        }`;
+
+  sendGraphQLRequest(query, { id, expectedPayDate })
+    .then((result: any) => {
+      if (result.errors) {
+        return res.status(400).json({ errors: result.errors[0].message });
+      }
+      res.status(200).json(result.data.updateBookingExpectedPayDate);
+    })
+    .catch((error: any) => {
       res.status(500).json({ error: error.message });
     });
 });

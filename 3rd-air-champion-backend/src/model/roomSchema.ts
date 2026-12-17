@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { updateShapes } from "../util/updateShapes";
 import Host from "./hostSchema";
 import Day from "./daySchema";
 import Guest from "./guestSchema";
@@ -8,6 +9,12 @@ const roomSchema = new mongoose.Schema(
     host: { type: mongoose.Schema.ObjectId, ref: "Host", required: true },
     name: { type: String, required: true },
     price: { type: Number, required: true },
+    roomCode: { type: String, default: "" },
+    color: { type: String, default: "" },
+    active: { type: Boolean, default: true },
+    photos: { type: [String], default: [] },
+    airbnbUrl: { type: String, default: "" },
+    checkInInstructions: { type: String, default: "" },
   },
   { timestamps: true }
 );
@@ -47,16 +54,20 @@ roomSchema.pre(
 
     const rooms = await mongoose.model("Room").find(query);
 
-    if (update && typeof update === "object" && !Array.isArray(update)) {
-      if ("price" in update) {
-        const newPrice = update.price;
+    // Every shape the fields can arrive in — see util/updateShapes. This read
+    // `update.$set ?? update`, which on a plain findByIdAndUpdate finds the
+    // timestamp-only $set that Mongoose adds and looks no further: the price
+    // check never ran, and a room could be updated to a negative one.
+    for (const fields of updateShapes(update)) {
+      if ("price" in fields) {
+        const newPrice = fields.price;
         if (typeof newPrice !== "number" || newPrice <= 0) {
           return next(new Error("Price must be a positive number"));
         }
       }
 
-      if ("host" in update) {
-        const newHost = update.host;
+      if ("host" in fields) {
+        const newHost = fields.host;
         if (!(await Host.exists(newHost)))
           return next(new Error("Host does not exist"));
       }

@@ -1,12 +1,16 @@
-import { formatDate } from "../../../../util/formatDate";
+import { useMemo, useState } from "react";
+import { format } from "date-fns";
+import { getCleaningEntriesFor } from "../../../../util/cleaningTasks";
 import { bookingType } from "../../../../util/types/bookingType";
+import { dayType } from "../../../../util/types/dayType";
+import { guestType } from "../../../../util/types/guestType";
 import { roomType } from "../../../../util/types/roomType";
-import { FaMinus } from "react-icons/fa";
-import { CiCalendar } from "react-icons/ci";
-import Pricing from "./Pricing";
-import React, { useState } from "react";
-import AirBnBPricing from "./AirBnBPricing";
-import RebookCount from "./RebookCount";
+import React from "react";
+import RoomsToClean from "./RoomsToClean";
+import DayProfit from "./DayProfit";
+import BookingCard from "./BookingCard";
+import AvailableRoomsBar from "./AvailableRoomsBar";
+import GuestSearch from "./GuestSearch";
 
 interface GuestViewProps {
   airBnBBookingCount: {
@@ -14,249 +18,203 @@ interface GuestViewProps {
     Room: string;
     DistinctStartDateCount: number;
   }[];
+  guestBookingCount: {
+    GuestId: string;
+    DistinctStartDateCount: number;
+    FirstStayDate: string;
+  }[];
+  calendarId: string;
+  token: string;
+  hostId?: string;
+  senderName?: string; // who's logged in — signs the cleaner text
   children: React.ReactNode;
   currentBookings: bookingType[];
   currentAirBnBGuest: string | null;
   currentGuest: string | null;
+  guests: guestType[];
+  monthMap: Map<string, dayType>;
   rooms: roomType[];
+  selectedDate: Date;
+  setCurrentMonth: React.Dispatch<React.SetStateAction<Date>>;
   handleBookingConfirmation: (phone: string) => void;
+  handleHoldConfirmation: (phone: string) => void;
+  handleSendCalEvents: (phone: string, email?: string) => void;
   onAirbnbPriceUpdate: (bookingId: string, airbnbPrice: number) => void;
-  onPricingUpdate: (
-    data: {
-      guest: string;
-      room: string;
-      price: number;
-    }[]
-  ) => void;
+  onDaysUpdate: (updatedDays: dayType[]) => void;
   setCurrentAirBnBGuest: React.Dispatch<React.SetStateAction<string | null>>;
   setCurrentGuest: React.Dispatch<React.SetStateAction<string | null>>;
   setIsMobileModalOpen?: React.Dispatch<React.SetStateAction<boolean>>;
   setSelectedBooking: React.Dispatch<React.SetStateAction<bookingType>>;
   setSelectedModifyBooking: React.Dispatch<React.SetStateAction<bookingType>>;
-  setSelectedUnbooking: React.Dispatch<React.SetStateAction<bookingType>>;
+  onRequestUnbook: (booking: bookingType) => void;
+  onPricingEdit: (booking: bookingType) => void;
+  onExpectedPayDateChange: (booking: bookingType, date: string) => void;
 }
 
 const GuestView = ({
   children,
+  calendarId,
+  token,
+  hostId,
+  senderName,
   currentBookings,
   currentAirBnBGuest,
   currentGuest,
+  guests,
+  monthMap,
   rooms,
-  onAirbnbPriceUpdate,
-  onPricingUpdate,
+  selectedDate,
   airBnBBookingCount,
+  guestBookingCount,
   handleBookingConfirmation,
+  handleHoldConfirmation,
+  handleSendCalEvents,
+  onDaysUpdate,
   setIsMobileModalOpen,
   setCurrentAirBnBGuest,
   setCurrentGuest,
+  setCurrentMonth,
   setSelectedBooking,
   setSelectedModifyBooking,
-  setSelectedUnbooking,
+  onRequestUnbook,
+  onPricingEdit,
+  onExpectedPayDateChange,
 }: GuestViewProps) => {
-  const [isEditing, setIsEditing] = useState(false); // State to toggle edit mode
-  const [editingKey, setEditingKey] = useState<string | null>(null);
+  // Guests = bookings + booking actions; Cleaning = turnover rooms for this
+  // date; Profit = that date's money, in and out.
+  const [activeTab, setActiveTab] = useState<"guests" | "cleaning" | "profit">("guests");
+
+  // Filter out orphaned bookings with null room to prevent crashes
+  currentBookings = currentBookings.filter((b) => b.room != null);
+
+  const sortedBookings = [...currentBookings].sort((a, b) =>
+    a.room.name.localeCompare(b.room.name),
+  );
+
+  // Same determination as RoomsToClean and the Cleaners modal's Plan tab —
+  // called, not re-derived, so the badge cannot disagree with the tab content.
+  const cleaningCount = useMemo(
+    () => getCleaningEntriesFor(monthMap, format(selectedDate, "yyyy-MM-dd")).length,
+    [monthMap, selectedDate],
+  );
+
+  // Profit carries no count — a badge there would read as a quantity of things
+  // to do. 0 hides it, same as an empty Cleaning day.
+  // Short labels: at the panel's larger type, three columns of "Cleaning" and
+  // "Daily Profit" no longer fit across a phone, and shrinking the type back
+  // defeats the point.
+  const tabs: { key: "guests" | "cleaning" | "profit"; label: string; count: number }[] = [
+    { key: "guests", label: "Guests", count: sortedBookings.length },
+    { key: "cleaning", label: "Clean", count: cleaningCount },
+    { key: "profit", label: "Profit", count: 0 },
+  ];
 
   return (
-    <div className={`flex flex-col h-full px-2 overflow-y-scroll`}>
-      {currentBookings.map((booking, index) => {
-        return (
-          <div key={index} className="h-full border-b border-solid flex w-full">
-            {/* Guest Info */}
-            <div className="basis-4/5">
-              <div className="h-full w-full flex flex-col">
-                {/* Name */}
-                <div className="flex flex-col h-full border-b border-solid mb-1">
-                  <div className="flex items-center">
-                    <h1 className="basis-2/3 font-bold text-lg">
-                      {booking.guest.alias ||
-                        booking.alias ||
-                        booking.guest.name}{" "}
-                      ({booking.room.name})
-                    </h1>
-
-                    {/* Quick Change Button */}
-                    <div className="flex gap-9">
-                      {booking.guest.name !== "AirBnB" && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedModifyBooking(booking);
-                            if (typeof setIsMobileModalOpen !== "undefined")
-                              setIsMobileModalOpen(false);
-                          }}
-                          className="flex justify-center w-[24px] h-[24px] items-center rounded-full shadow-md bg-green-500 hover:bg-green-600 text-white font-semibold"
-                        >
-                          <CiCalendar size={14} />
-                        </button>
-                      )}
-                      {booking.guest.name !== "AirBnB" && (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedUnbooking(booking)}
-                          className="flex justify-center w-[24px] h-[24px] items-center rounded-full shadow-md bg-red-500 hover:bg-red-600 text-white font-semibold"
-                        >
-                          <FaMinus size={14} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {/* Notes */}
-                  <div
-                    className="h-full cursor-pointer underline text-blue-500"
-                    onClick={() => setSelectedBooking(booking)}
-                  >
-                    {booking.guest.notes || booking.notes || "Details..."}
-                  </div>
-                </div>
-
-                {/* Room information */}
-                <div className="flex flex-col h-full justify-center  border-b border-solid mb-2">
-                  <p>
-                    {booking.duration}{" "}
-                    {booking.duration > 1 ? "nights" : "night"}
-                  </p>
-                  <p>
-                    {formatDate(booking.startDate)} -{" "}
-                    {formatDate(booking.endDate)}
-                  </p>
-                  {booking.guest.name === "AirBnB" && (
-                    <RebookCount
-                      booking={booking}
-                      airBnBBookingCount={airBnBBookingCount}
-                    />
-                  )}
-                </div>
-
-                <div className="flex flex-col h-full justify-center">
-                  <p>
-                    {booking.numberOfGuests}
-                    {`${booking.numberOfGuests > 1 ? " Guests" : " Guest"}`}
-                  </p>
-
-                  {/* Room Pricing */}
-                  {booking.guest.name !== "AirBnB" ? (
-                    <Pricing
-                      booking={booking}
-                      isEditing={isEditing}
-                      onPricingUpdate={onPricingUpdate}
-                      setIsEditing={setIsEditing}
-                      rooms={rooms}
-                    />
-                  ) : (
-                    <AirBnBPricing
-                      booking={booking}
-                      editingKey={editingKey}
-                      onAirbnbPriceUpdate={onAirbnbPriceUpdate}
-                      setEditingKey={setEditingKey}
-                    />
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Action */}
-            <div className="basis-1/5">
-              <div className={`grid grid-rows-3 gap-y-2 p-2`}>
-                {booking.description === "" ? (
-                  <>
-                    <input
-                      type="checkbox"
-                      value={booking.guest.id}
-                      onChange={(event) => {
-                        if (currentGuest == event.target.value) {
-                          setCurrentGuest(null);
-                        } else {
-                          setCurrentGuest(event.target.value);
-                        }
-                      }}
-                      checked={currentGuest === booking.guest.id}
-                      className="w-4 h-4 mx-auto"
-                    />
-                    {currentGuest && (
-                      <button
-                        className={`rounded-full shadow-md bg-black text-white font-semibold h-[64px] w-[64px] text-[0.6rem] ${
-                          !currentGuest && "row-start-2"
-                        }`}
-                        onClick={() =>
-                          handleBookingConfirmation(booking.guest.phone)
-                        }
-                      >
-                        Confirm Booking
-                      </button>
-                    )}
-                    <button
-                      className="rounded-full shadow-md bg-black text-white font-semibold h-[64px] w-[64px] text-[0.6rem]"
-                      onClick={() => {
-                        const phone = booking.guest.phone;
-
-                        window.location.href = `sms:${phone}`;
-                      }}
-                    >
-                      Message
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    {booking.alias !== "" && (
-                      <input
-                        type="checkbox"
-                        value={booking.alias}
-                        onChange={(event) => {
-                          if (currentAirBnBGuest == event.target.value) {
-                            setCurrentAirBnBGuest(null);
-                          } else {
-                            setCurrentAirBnBGuest(event.target.value);
-                          }
-                        }}
-                        checked={currentAirBnBGuest === booking.alias}
-                        className="w-4 h-4 mx-auto"
-                      />
-                    )}
-                    <button
-                      className="rounded-full shadow-md bg-black text-white font-semibold h-[64px] w-[64px] text-[0.6rem] row-start-2"
-                      onClick={() => {
-                        const url = booking.description.match(
-                          /https:\/\/www\.airbnb\.com\/hosting\/reservations\/details\/\S+/
-                        )?.[0]; // Safely access the matched URL
-                        if (url) {
-                          window.open(url, "_blank", "noopener,noreferrer");
-                        } else {
-                          alert("No valid URL found in the description.");
-                        }
-                      }}
-                    >
-                      Booking Details
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      })}
-
-      {/* Remaining rooms to book */}
-      {rooms
-        .filter((room) =>
-          currentBookings.every((booking) => room.name !== booking.room.name)
-        )
-        .map((room, index) => (
-          <div
-            key={index}
-            className="flex flex-col items-center justify-center border-b border-solid h-full w-full space-y-2"
+    <div className="flex flex-col h-full overflow-y-scroll">
+      <div className="px-2">
+      <div className="mb-3 mt-2 grid grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1">
+        {tabs.map(({ key, label, count }) => (
+          <button
+            key={key}
+            onClick={() => setActiveTab(key)}
+            // nowrap: "Daily Profit" would otherwise wrap on a phone and leave
+            // that tab two lines tall next to "Guests".
+            className={`flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg py-2.5 text-sm font-semibold transition-colors ${
+              activeTab === key ? "bg-white text-gray-900 shadow-sm" : "text-gray-500"
+            }`}
           >
-            <p>{room.name}</p>
-            {React.Children.map(children, (child) => {
-              if (React.isValidElement(child)) {
-                return React.cloneElement(
-                  child as React.ReactElement<{ room?: roomType }>,
-                  { room: room }
-                );
-              }
-              return child;
-            })}
-          </div>
+            {label}
+            {count > 0 && (
+              <span
+                className={`min-w-[1.25rem] rounded-full px-1 py-0.5 text-center text-xs font-bold leading-none ${
+                  activeTab === key ? "bg-gray-900 text-white" : "bg-gray-200 text-gray-600"
+                }`}
+              >
+                {count}
+              </span>
+            )}
+          </button>
         ))}
+      </div>
+
+      {activeTab === "guests" && (
+        <>
+      <GuestSearch
+        guests={guests}
+        monthMap={monthMap}
+        onSelectGuest={(id, month) => {
+          setCurrentGuest(id);
+          setCurrentMonth(month);
+        }}
+        onSelectAirBnBGuest={(alias, month) => {
+          setCurrentAirBnBGuest(alias);
+          setCurrentMonth(month);
+        }}
+      />
+      {sortedBookings.length === 0 && (
+        <p className="py-8 text-center text-base text-gray-400">No bookings on this date</p>
+      )}
+      {sortedBookings.map((booking, index) => (
+        <BookingCard
+          key={index}
+          booking={booking}
+          currentGuest={currentGuest}
+          currentAirBnBGuest={currentAirBnBGuest}
+          airBnBBookingCount={airBnBBookingCount}
+          guestBookingCount={guestBookingCount}
+          handleBookingConfirmation={handleBookingConfirmation}
+          handleHoldConfirmation={handleHoldConfirmation}
+          handleSendCalEvents={handleSendCalEvents}
+          setCurrentGuest={setCurrentGuest}
+          setCurrentAirBnBGuest={setCurrentAirBnBGuest}
+          setSelectedBooking={setSelectedBooking}
+          setSelectedModifyBooking={setSelectedModifyBooking}
+          onRequestUnbook={onRequestUnbook}
+          setIsMobileModalOpen={setIsMobileModalOpen}
+          onPricingEdit={onPricingEdit}
+          onExpectedPayDateChange={onExpectedPayDateChange}
+        />
+      ))}
+
+      <AvailableRoomsBar
+        calendarId={calendarId}
+        token={token}
+        selectedDate={selectedDate}
+        monthMap={monthMap}
+        rooms={rooms}
+        currentBookings={currentBookings}
+        onDaysUpdate={onDaysUpdate}
+      >
+        {children}
+      </AvailableRoomsBar>
+        </>
+      )}
+
+      {activeTab === "cleaning" &&
+        (cleaningCount > 0 ? (
+          <RoomsToClean
+            selectedDate={selectedDate}
+            monthMap={monthMap}
+            hostId={hostId}
+            token={token}
+            senderName={senderName}
+          />
+        ) : (
+          <p className="py-8 text-center text-base text-gray-400">
+            No rooms to clean on this date
+          </p>
+        ))}
+
+      {activeTab === "profit" && (
+        <DayProfit
+          selectedDate={selectedDate}
+          monthMap={monthMap}
+          rooms={rooms}
+          hostId={hostId}
+          token={token}
+        />
+      )}
+      </div>
     </div>
   );
 };

@@ -1,12 +1,68 @@
 @import "tailwindcss";
 
-.react-calendar__month-view__weekdays {
+.main-calendar-wrapper .react-calendar__month-view__weekdays {
   display: none !important;
 }
 
-/* .react-calendar__custom_tile {
-  @apply hover:bg-slate-500 border-gray-300 grid grid-rows-4 mb-1 max-h-[120px] max-w-full overflow-hidden;
-} */
+.react-calendar__month-view__weekdays__weekday {
+  text-align: center;
+}
+
+.react-calendar__month-view__days {
+  align-items: flex-start;
+}
+
+.react-calendar__month-view__days__day {
+  text-align: center;
+}
+
+/* Horizontal navigation bar */
+.react-calendar__navigation {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+/* Larger navigation buttons in the DatePickerModal calendar */
+.react-calendar__navigation__arrow {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.375rem;
+  cursor: pointer;
+}
+
+.react-calendar__navigation__arrow:hover {
+  background-color: #f3f4f6;
+}
+
+.react-calendar__navigation__label {
+  font-size: 0.95rem;
+  font-weight: 600;
+  padding: 0 0.5rem;
+  min-height: 44px;
+  border-radius: 0.375rem;
+  cursor: pointer;
+}
+
+.react-calendar__navigation__label:hover {
+  background-color: #f3f4f6;
+}
+
+/* Highlight today in the DatePickerModal calendar */
+.react-calendar__tile--now:not(.react-calendar__custom_tile) {
+  background-color: #dbeafe !important; /* blue-100 */
+  border-radius: 0.375rem;
+  font-weight: 700 !important;
+}
+
+.react-calendar__month-view__days__day--neighboringMonth abbr {
+  visibility: hidden;
+}
 
 .react-calendar__custom_tile {
   --max-rows: 4;
@@ -14,15 +70,23 @@
   border-color: rgb(
     209 213 219 / var(--tw-border-opacity, 1)
   ); /* #d1d5db, corresponds to border-gray-300 */
+  border-right-width: 1px;
+  border-bottom-width: 1px;
   display: grid; /* corresponds to grid */
+  /* Fixed sub-row height (--subrow-h) so each room's color box keeps a constant
+     height instead of stretching to fill a tall row; any extra row space becomes
+     calm whitespace below (packed to the top). Falls back to 1fr for tiles that
+     don't set the var, preserving the old fill behavior. */
   grid-template-rows: repeat(
     var(--max-rows),
-    minmax(0, 1fr)
-  ); /* corresponds to grid-rows-4 */
-  margin-bottom: 0.25rem; /* corresponds to mb-1 */
-  max-height: 120px; /* corresponds to max-h-[120px] */
+    var(--subrow-h, minmax(0, 1fr))
+  );
+  align-content: start;
+  height: 100%; /* fills the CSS-grid cell controlled by the outer grid */
+  width: 100%;
   max-width: 100%; /* corresponds to max-w-full */
   overflow: visible !important;
+  position: relative; /* needed for absolutely-positioned overlays (e.g. paid background) */
 }
 
 .react-calendar__custom_tile:hover {
@@ -33,37 +97,129 @@
 }
 
 .react-calendar__custom_tile > abbr {
-  font-size: 0.75rem;
+  font-size: 0.9rem;
+}
+
+/* Outside-month cells (previous/next month overflow days) — dimmed overlay */
+/* An absolutely-positioned child is laid out against the padding box, so inset:0
+   stops short of the tile's own 1px right/bottom border — leaving an undimmed
+   light-gray strip that reads as a vertical line crossing the shaded band.
+   Overhang by 1px on those two edges so consecutive outside cells shade
+   continuously, the same way booking bars overlap the day boundary. */
+.react-calendar__custom_tile_outside::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: -1px;
+  bottom: -1px;
+  background-color: rgba(0, 0, 0, 0.18);
+  z-index: 5;
+  pointer-events: none;
 }
 
 .react-calendar__custom_tile_today {
-  border-width: 2.25px !important;
-  border-style: solid;
-  border-radius: 0.375rem /* 6px */;
-  --tw-border-opacity: 1;
-  border-color: rgb(234 179 8 / var(--tw-border-opacity, 1)) /* #eab308 */;
+  border-width: 1px !important;
+  position: relative;
+}
+
+.react-calendar__custom_tile_today::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 5px solid rgb(15 23 42); /* #0f172a slate-950 */
+  border-radius: 0.625rem /* 10px */;
+  pointer-events: none;
+  z-index: 10;
 }
 
 .react-calendar__custom_tile_blocked {
   @apply bg-slate-700;
 }
 
-.react-calendar__custom_tile_full {
-  @apply bg-slate-400;
+.react-calendar__room_blocked_bar {
+  /* The hatch is a 10x10px seamless tile: stripe period 7.071px along the -45°
+     axis repeats exactly every 10px horizontally and vertically (10·sin45° = 7.071),
+     so tiles join invisibly and background-position can phase-align segments to a
+     shared origin (see hatchPhase in CalendarGrid). Without an explicit
+     background-size, a CSS gradient is element-sized and position-shifting it
+     creates visible tiling seams INSIDE the bar. */
+  /* Opaque colors (pre-composited over the gray-100 tile background) so the bar
+     covers the day-boundary gridline like booking bars do — translucent alpha let
+     the 1px border show through as a dark seam, and doubled up where segments
+     overlap. */
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgb(171, 180, 193) 0px,
+    rgb(171, 180, 193) 3px,
+    rgb(229, 232, 237) 3px,
+    rgb(229, 232, 237) 7.071px
+  );
+  background-size: 10px 10px;
+  background-color: rgb(229, 232, 237);
 }
 
-.react-calendar__custom_tile_paid {
-  @apply bg-green-400;
+.react-calendar__custom_tile_full {
+}
+
+/* Paid state — bold red day number */
+.react-calendar__custom_tile_paid > abbr {
+  color: rgb(220 38 38); /* red-600 */
+  font-weight: bold;
+  font-size: 1rem;
+}
+
+/* Soft-hold dates selected for confirm-to-firm (guest mode double-tap).
+   box-shadow inset, not border — border widths shift the booking bars. */
+.react-calendar__custom_tile_hold {
+  box-shadow: inset 0 0 0 2px rgb(217 119 6); /* amber-600 */
+}
+.react-calendar__custom_tile_hold > abbr {
+  color: rgb(217 119 6);
+  font-weight: bold;
+  font-size: 1rem;
 }
 
 /* Base styling for tiles without bookings */
 .react-calendar__custom_tile_no_booking {
-  @apply border;
+}
+
+/* Future empty dates — booking opportunity highlight */
+.react-calendar__custom_tile_opportunity {
+  background-color: #fffbeb; /* amber-50 */
+  border: 1px dashed #f59e0b !important; /* amber-400 */
+}
+
+/* Empty room row on a future partially-booked date */
+.react-calendar__opportunity_row {
+  background-color: #fffbeb; /* amber-50 */
+  border-top: 1px dashed #f59e0b; /* amber-400 */
+  border-bottom: 1px dashed #f59e0b;
+  border-left: 1px dashed #f59e0b;
+  /* no right border — the box extends into the next day; a right border would create a double-line artifact where adjacent days' caps meet */
+}
+
+/* PM half of a checkout day with no incoming guest */
+.react-calendar__opportunity_pm {
+  background-color: #fffbeb; /* amber-50 */
+  border-top: 1px dashed #f59e0b;
+  border-bottom: 1px dashed #f59e0b;
+  /* no left border — the week-wrap cap that also uses this class starts at the
+     grid line; no right border — same reason as opportunity_row */
+}
+
+/* The PM check-in edge of an availability run that begins at a checkout.
+   The class above is shared with the week-wrap cap, which wants no left edge,
+   so the arch is restored here rather than there. Without it the 20% start had
+   its corner radii set with no border to draw them: an open night began with a
+   flat invisible edge while every other bar on the calendar — including the
+   all-day-free opportunity_row beside it — starts with the rounded PM arch. */
+.react-calendar__opportunity_pm_start {
+  border-left: 1px dashed #f59e0b;
 }
 
 /* Base styles for tiles with bookings */
 .react-calendar__custom_tile_booking {
-  @apply border-y;
 }
 
 /* Start date styles */
@@ -80,3 +236,5 @@
 .react-calendar__custom_tile_booking_between {
   @apply border-x-0;
 }
+
+/* Gaps mode */

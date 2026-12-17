@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { updateShapes } from "../util/updateShapes";
 import Room from "./roomSchema";
 import Calendar from "./calendarSchema";
 import Guest from "./guestSchema";
@@ -27,6 +28,58 @@ const hostSchema = new mongoose.Schema(
         link: { type: String, default: "" },
       },
     ],
+    // What the last scheduled sync did, so the app can say so.
+    //
+    // The job used to leave no trace but a log line on the EC2 box, which
+    // survives neither a restart nor a pm2 flush. That made "is auto-sync
+    // working?" unanswerable from the phone, and the honest answer for months
+    // was "nobody knows" — the app syncs on every open, so a tick almost always
+    // finds nothing left to do and looks idle even when it is healthy.
+    lastAutoSync: {
+      at: { type: Date },
+      added: { type: Number, default: 0 },
+      removed: { type: Number, default: 0 },
+      addedKeys: [{ type: String }],
+      // Empty on success. A failing feed is the case worth surfacing loudest.
+      error: { type: String, default: "" },
+    },
+    airbnbGuestId: { type: mongoose.Schema.ObjectId, ref: "Guest" },
+    doorCode: { type: String, default: "" },
+    airbnbName: { type: String, default: "" },
+    airbnbAddress: { type: String, default: "" },
+    airbnbRating: { type: Number },
+    airbnbReviewCount: { type: Number },
+    airbnbReviewsUrl: { type: String, default: "" },
+    airbnbProfileUrl: { type: String, default: "" },
+    cohostProfileUrls: [{ type: String }],
+    airbnbSuperhost: { type: Boolean, default: false },
+    highlights: [{ type: String }],
+    houseRules: { type: String, default: "" },
+    cleaningRules: { type: String, default: "" },
+    // Mornings past today the cleaning Plan tab shows, shared by everyone who
+    // runs the house. It lived in each phone's localStorage first, and a
+    // stretch Anh-Tuan planned to 13 days on his phone was invisible on
+    // Cindy's, which still showed 9 — the assignments were saved, the window
+    // to see them was not. Default matches CLEANING_FORECAST_DAYS in the app.
+    cleaningPlanDays: { type: Number, default: 8 },
+    // The guest reminder template, kept on the account so the phone that texts
+    // reminders by itself (route/reminderPhoneRoute) sends the host's wording.
+    // TiMag still keeps a copy in each browser's localStorage; saving the
+    // template there saves it here too. "" = the default template.
+    reminderTemplate: { type: String, default: "" },
+    // Whether that template was saved by someone who could see {{houseRules}}
+    // — see resolveTemplate in util/reminderMessage for what it decides.
+    reminderTemplateKnowsRules: { type: Boolean, default: false },
+    // The phone's key, as a SHA-256 hash only. The key itself hands out guests'
+    // phone numbers and the door code, so it is shown once when made and never
+    // stored. "" = no phone is set up, and the phone routes answer nothing.
+    reminderPhoneKeyHash: { type: String, default: "" },
+    reminderPhoneKeyCreatedAt: { type: Date },
+    phone: { type: String, default: "" },
+    contactEmail: { type: String, default: "" },
+    licenseNumber: { type: String, default: "" },
+    cancellationFullRefundDays: { type: Number },
+    cancellationHalfRefundDays: { type: Number },
   },
   { timestamps: true }
 );
@@ -69,21 +122,24 @@ hostSchema.pre(
     const update = this.getUpdate();
 
     if (update && typeof update === "object" && !Array.isArray(update)) {
-      if ("name" in update) {
-        // Name validation
-        const specialCharRegex = /[`!@#$%^&*()_+=\[\]{};:"\\|,<>\/?~]/;
+      // Both shapes — see util/updateShapes for why one is never enough.
+      for (const fields of updateShapes(update)) {
+        if ("name" in fields) {
+          // Name validation
+          const specialCharRegex = /[`!@#$%^&*()_+=\[\]{};:"\\|,<>\/?~]/;
 
-        if (specialCharRegex.test(update.name))
-          return next(new Error("Name cannot contain special characters"));
-      }
+          if (specialCharRegex.test(fields.name))
+            return next(new Error("Name cannot contain special characters"));
+        }
 
-      if ("email" in update) {
-        update.email = update.email.toLowerCase();
-      }
+        if ("email" in fields) {
+          fields.email = fields.email.toLowerCase();
+        }
 
-      if ("password" in update) {
-        const salt = await bcrypt.genSalt(SALT_ROUNDS);
-        update.password = await bcrypt.hash(update.password, salt);
+        if ("password" in fields) {
+          const salt = await bcrypt.genSalt(SALT_ROUNDS);
+          fields.password = await bcrypt.hash(fields.password, salt);
+        }
       }
     }
 

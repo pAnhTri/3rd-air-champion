@@ -3,6 +3,34 @@ import parsePhoneNumber, { isPossiblePhoneNumber } from "libphonenumber-js";
 import Host from "./hostSchema";
 import Day from "./daySchema";
 
+// One phone number, stored one way.
+//
+// A number typed with a country code belongs to that country; only a bare
+// number is assumed to be US. Assuming US for everything is what rejected a
+// German +49 as "invalid" — parsed against the US plan it is simply too long.
+//
+// US numbers keep the national look the rest of the app is written around.
+// Anything else keeps its "+" and country code, without which the number
+// cannot be dialled or texted from here at all.
+// Exported for TiBook visits, which store a guest's number so TiMag can put a
+// name to it. The two MUST normalise identically or the lookup quietly finds
+// nobody -- a visit tied to "408-555-1234" never meets a record kept as
+// "(408) 555-1234".
+export const normalizePhone = (raw: string): string | null => {
+  const input = (raw ?? "").trim();
+  if (!input) return null;
+  const country = input.startsWith("+") ? undefined : "US";
+  if (!isPossiblePhoneNumber(input, country)) return null;
+  const parsed = parsePhoneNumber(input, country);
+  if (!parsed) return null;
+  return parsed.country === "US" ? parsed.formatNational() : parsed.formatInternational();
+};
+
+// Says what to do about it. "Invalid phone number" on a foreign number the host
+// typed correctly sends them looking for a typo that is not there.
+const BAD_PHONE =
+  "Invalid phone number. A number outside the US needs its country code, like +49 151 12345678.";
+
 const guestSchema = new mongoose.Schema(
   {
     name: { type: String, required: true },
@@ -21,6 +49,40 @@ const guestSchema = new mongoose.Schema(
     ],
     returning: { type: Boolean, required: true, default: false },
     notes: { type: String, default: "" },
+    // Short free-text note the illustrated avatar is generated from, the same
+    // field cleaners carry. Only the note is stored — the picture is derived
+    // deterministically from it plus the name, so nothing is uploaded and no
+    // image sits on a disk whose filling up takes mongod down with it.
+    character: { type: String, default: "" },
+    // Dollars off EACH NIGHT for a guest who has earned it — the nurses who
+    // stay for years.
+    //
+    // Deliberately NOT folded into `pricing`. A rate and a discount are
+    // different facts: "her rate is $70" and "her rate is $75, less five for
+    // loyalty" look identical once combined, and then nothing can ever end the
+    // discount without guessing what the rate was. Kept apart, ending it is
+    // setting this to 0.
+    //
+    // Per night because that is how it is agreed with the guest. A booking
+    // turns it into ONE per-stay fee (see loyaltyDiscount.ts on the frontend).
+    loyaltyDiscountPerNight: { type: Number, default: 0, min: 0 },
+    // Credit the house OWES the guest — Alaa's $25 for being moved from King
+    // and Queen to Chill (2026-12-05). The guest's, not a stay's: TiBook shows
+    // the unused total beside what they owe (see util/guestCredit for why it is
+    // not written onto stays).
+    //
+    // A LIST, every credit ever given, each marked used or not: the host wants
+    // past credits kept and managed — edited, removed, their status changed —
+    // not overwritten by the next one (2026-12-05).
+    credits: [
+      {
+        amount: { type: Number, required: true, min: 0 },
+        note: { type: String, default: "" }, // why, in the host's words
+        givenOn: { type: String, default: "" }, // yyyy-MM-dd
+        used: { type: Boolean, default: false },
+        usedOn: { type: String, default: "" }, // yyyy-MM-dd, when marked used
+      },
+    ],
     host: { type: mongoose.Schema.ObjectId, ref: "Host", required: true },
   },
   { timestamps: true, optimisticConcurrency: true }
@@ -58,14 +120,9 @@ guestSchema.pre(
     if (update && typeof update === "object" && !Array.isArray(update)) {
       if ("phone" in update) {
         // Phone sanitization
-        if (isPossiblePhoneNumber(update.phone, "US")) {
-          const phoneNumber = parsePhoneNumber(update.phone, "US");
-          if (update.phone && phoneNumber) {
-            update.phone = phoneNumber.formatNational();
-          }
-        } else {
-          return next(new Error("Invalid phone number"));
-        }
+        const normalized = normalizePhone(update.phone);
+        if (!normalized) return next(new Error(BAD_PHONE));
+        update.phone = normalized;
       }
 
       // Number of Guests validation
@@ -101,14 +158,9 @@ guestSchema.pre("save", function (next) {
   if (this.notes === null) this.notes = "";
 
   // Phone sanitization
-  if (isPossiblePhoneNumber(this.phone, "US")) {
-    const phoneNumber = parsePhoneNumber(this.phone, "US");
-    if (this.phone && phoneNumber) {
-      this.phone = phoneNumber.formatNational();
-    }
-  } else {
-    return next(new Error("Invalid phone number"));
-  }
+  const normalized = normalizePhone(this.phone);
+  if (!normalized) return next(new Error(BAD_PHONE));
+  this.phone = normalized;
 
   // Email sanitization
   this.email = this.email?.toLocaleLowerCase();
